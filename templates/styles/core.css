@@ -121,6 +121,19 @@ body {
   --avatar-hair: #1e1840;
 }
 
+/* 3D Toybox stage: the WebGL canvas is the scene. Scene clips stay above it as
+   transparent overlay wrappers for the badge, lighting grade, vignette, flash and speed-lines. */
+#toybox-canvas {
+  position: absolute;
+  inset: 0;
+  width: 1080px;
+  height: 1920px;
+  z-index: 0;
+  display: block;
+  background: #0a0d1e;
+  pointer-events: none;
+}
+
 .clip {
   position: absolute;
 }
@@ -129,7 +142,7 @@ body {
   inset: 0;
   z-index: 1;
   overflow: hidden;
-  background: var(--bg-base);
+  background: transparent;
   pointer-events: none;
   --actor-size: 1;
   --actor-top: 768px;
@@ -148,7 +161,16 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--sky-top);
+  background: transparent;
+}
+
+/* The 2D art layers are retired. The 3D engine draws the set, actor and props.
+   The DOM hooks stay in the scene partials so the composition contract is stable. */
+.scene-clip .layer-bg,
+.scene-clip .layer-mid,
+.scene-clip .layer-ground,
+.scene-clip .layer-actor {
+  display: none;
 }
 
 .layer-bg,

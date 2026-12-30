@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const PROJECT_ROOT = path.resolve(SCRIPT_DIR, "..");
@@ -75,6 +76,104 @@ export const ALLOWED_EFFECTS = [
   "confetti",
 ];
 export const PARTICLE_FLAGS = ["particles-stars", "particles-bubbles", "particles-dust", "confetti"];
+export const ALLOWED_SET_THEMES = [
+  "plaza-day",
+  "supermarket-aisle",
+  "science-lab",
+  "wooden-bridge",
+  "library-hall",
+  "ice-cream-street",
+  "rooftop-sky",
+];
+export const ALLOWED_CAMERA_ANGLES = [
+  "eye-level",
+  "low-angle",
+  "high-orbit",
+  "over-shoulder",
+  "wide-side",
+  "close-up-face",
+  "dutch-tilt",
+];
+export const ALLOWED_CAMERA_MOVES = [
+  "dolly-in",
+  "dolly-out",
+  "orbit-left",
+  "orbit-right",
+  "pan-track",
+  "whip-snap",
+  "tilt-up",
+  "tilt-down",
+  "freeze-lock",
+];
+export const ALLOWED_PROP_IDS = [
+  "none",
+  "golden-broom",
+  "taco",
+  "banana-peel",
+  "shopping-cart",
+  "red-button",
+  "blue-button",
+  "giant-boots",
+  "ice-cream-tower",
+  "receipt",
+];
+
+const TOYBOX_JS_FILES = ["textures.js", "character-rig.js", "environments.js", "engine.js"];
+const THREE_MODULE_PATH = path.join(SCRIPT_DIR, "..", "node_modules", "three", "build", "three.module.js");
+const FORBIDDEN_IN_VENDOR = [
+  [/@keyframes\b/i, "@keyframes"],
+  [/\bMath\s*\.\s*random\b/, "Math.random"],
+  [/\bsetInterval\b/, "setInterval"],
+  [/\bsetTimeout\b/, "setTimeout"],
+  [/\brequestAnimationFrame\b/, "requestAnimationFrame"],
+  [/\bDate\s*\.\s*now\b/, "Date.now"],
+];
+
+/** Replace the few library-only uses of wall-clock, timer and random helpers with fixed stubs.
+ *  The Toybox engine never calls those paths; this keeps the built vendor file free of them too. */
+export function sanitizeThreeBundle(code) {
+  const stubs = [
+    "var __tbxSeed=1;",
+    "function __tbxRand(){__tbxSeed=(__tbxSeed*1664525+1013904223)>>>0;return __tbxSeed/4294967296}",
+    "function __tbxNoTimer(){return 0}",
+    "function __tbxNoRaf(){return 0}",
+    "function __tbxNow(){return 0}",
+  ].join("");
+  const clean = String(code)
+    .replace(/\bMath\s*\.\s*random\b/g, "__tbxRand")
+    .replace(/\bDate\s*\.\s*now\b/g, "__tbxNow")
+    .replace(/\bsetInterval\b/g, "__tbxNoTimer")
+    .replace(/\bsetTimeout\b/g, "__tbxNoTimer")
+    .replace(/\brequestAnimationFrame\b/g, "__tbxNoRaf");
+  return stubs + clean;
+}
+
+/** Bundle the local Three.js module build into one classic script that defines global THREE. */
+function buildThreeBundle() {
+  if (!fs.existsSync(THREE_MODULE_PATH)) {
+    throw new Error(`three module build not found at ${THREE_MODULE_PATH}; run npm ci first`);
+  }
+  const result = buildSync({
+    entryPoints: [THREE_MODULE_PATH],
+    bundle: true,
+    format: "iife",
+    globalName: "THREE",
+    platform: "browser",
+    target: ["es2020"],
+    minify: true,
+    legalComments: "none",
+    write: false,
+    logLevel: "silent",
+  });
+  const output = result.outputFiles && result.outputFiles[0] ? result.outputFiles[0].text : "";
+  if (!output) throw new Error("esbuild returned an empty Three.js bundle");
+  const clean = sanitizeThreeBundle(output);
+  for (const [pattern, label] of FORBIDDEN_IN_VENDOR) {
+    if (pattern.test(clean)) throw new Error(`bundled Three.js still contains forbidden ${label}`);
+  }
+  if (!/\bTHREE\b/.test(clean)) throw new Error("bundled Three.js does not define the THREE global");
+  return clean;
+}
 
 /** Each scene keeps its named signature look even if Gemini does not request those flags. */
 export const TEMPLATE_SIGNATURE_EFFECTS = {
@@ -403,6 +502,10 @@ export function validateInputs(alignedPlan, selection, audioMeta, slug) {
     for (const flag of selBeat.effect_flags) {
       if (!ALLOWED_EFFECTS.includes(flag)) throw new Error(`invalid effect flag: ${flag}`);
     }
+    if (!ALLOWED_SET_THEMES.includes(selBeat.set_theme)) throw new Error(`invalid set_theme: ${selBeat.set_theme}`);
+    if (!ALLOWED_CAMERA_ANGLES.includes(selBeat.camera_angle)) throw new Error(`invalid camera_angle: ${selBeat.camera_angle}`);
+    if (!ALLOWED_CAMERA_MOVES.includes(selBeat.camera_move)) throw new Error(`invalid camera_move: ${selBeat.camera_move}`);
+    if (!ALLOWED_PROP_IDS.includes(selBeat.prop_id)) throw new Error(`invalid prop_id: ${selBeat.prop_id}`);
     const metaBeat = metaByIndex.get(i);
     if (!metaBeat) throw new Error(`audio-meta is missing beat_index ${i}`);
     if (Math.abs(Number(metaBeat.start_sec) - Number(beat.start_sec)) > 0.001 || Math.abs(Number(metaBeat.end_sec) - Number(beat.end_sec)) > 0.001) {
@@ -451,6 +554,7 @@ export function buildComposition({ slug, projectRoot = PROJECT_ROOT }) {
 
   const sceneHtml = [];
   const sceneData = [];
+  const toyboxBeats = [];
   for (let i = 0; i < beats.length; i += 1) {
     const beat = beats[i];
     const selBeat = selectionByIndex.get(beat.beat_index);
@@ -537,6 +641,23 @@ export function buildComposition({ slug, projectRoot = PROJECT_ROOT }) {
       captions: beatCaptionsForRuntime,
       wordTimings,
     });
+
+    toyboxBeats.push({
+      beat_index: beatIndex,
+      beatId,
+      template_id: templateId,
+      start: sceneStart,
+      duration: sceneDuration,
+      set_theme: selBeat.set_theme,
+      camera_angle: selBeat.camera_angle,
+      camera_move: selBeat.camera_move,
+      camera_intensity: selBeat.camera_intensity,
+      action_type: selBeat.action_type,
+      expression: selBeat.expression,
+      prop_id: selBeat.prop_id,
+      lighting_grade: selBeat.lighting_grade,
+      effect_flags: effectiveEffects,
+    });
   }
 
   const serializeForScript = (value) =>
@@ -548,6 +669,11 @@ export function buildComposition({ slug, projectRoot = PROJECT_ROOT }) {
     .map((beatConfig) => `      window.ShortRuntime.initBeat(tl, ${serializeForScript(beatConfig)});`)
     .join("\n");
 
+  const toyboxConfig = {
+    totalDuration: totalR,
+    palette: selection.global_palette,
+    beats: toyboxBeats,
+  };
   const baseValues = {
     TITLE: escapeHtml(alignedPlan.title || slug),
     SLUG: slug,
@@ -556,16 +682,26 @@ export function buildComposition({ slug, projectRoot = PROJECT_ROOT }) {
     SCENE_CLIPS: sceneHtml.map((block) => block.replace(/^/gm, "      ")).join("\n"),
     CAPTION_CLIPS: captionHtml.map((block) => block.replace(/^/gm, "      ")).join("\n"),
     BEAT_INIT_CALLS: beatInitCalls,
+    TOYBOX_CONFIG: serializeForScript(toyboxConfig),
   };
   const indexHtml = replaceTokens(baseTemplate, baseValues, "templates/base.html");
 
+  // Bundle Three.js locally so headless Chrome never fetches a CDN at render time.
+  const threeBundle = buildThreeBundle();
   const compositionDir = path.join(buildDir, "composition");
   fs.rmSync(compositionDir, { recursive: true, force: true });
   fs.mkdirSync(path.join(compositionDir, "styles"), { recursive: true });
-  fs.mkdirSync(path.join(compositionDir, "js"), { recursive: true });
+  fs.mkdirSync(path.join(compositionDir, "js", "toybox3d"), { recursive: true });
+  fs.mkdirSync(path.join(compositionDir, "vendor"), { recursive: true });
   fs.writeFileSync(path.join(compositionDir, "index.html"), indexHtml, "utf8");
+  fs.writeFileSync(path.join(compositionDir, "vendor", "three.min.js"), threeBundle, "utf8");
   fs.copyFileSync(path.join(templatesRoot, "styles", "core.css"), path.join(compositionDir, "styles", "core.css"));
   fs.copyFileSync(path.join(templatesRoot, "styles", "captions.css"), path.join(compositionDir, "styles", "captions.css"));
+  for (const file of TOYBOX_JS_FILES) {
+    const source = path.join(templatesRoot, "js", "toybox3d", file);
+    if (!fs.existsSync(source)) throw new Error(`missing Toybox 3D module: ${source}`);
+    fs.copyFileSync(source, path.join(compositionDir, "js", "toybox3d", file));
+  }
   fs.copyFileSync(path.join(templatesRoot, "js", "timeline-runtime.js"), path.join(compositionDir, "js", "timeline-runtime.js"));
 
   return {

@@ -21,6 +21,10 @@
     return Array.isArray(list) && list.indexOf(value) !== -1;
   }
 
+  function toyboxActive() {
+    return !!(window.Toybox3D && typeof window.Toybox3D.renderAtTime === "function" && window.TOYBOX_CONFIG);
+  }
+
   function addFromTo(tl, el, fromVars, toVars, at, renderNow) {
     if (!el) return;
     const to = Object.assign({}, toVars);
@@ -996,8 +1000,12 @@
       0.1,
       Number(beat.duration !== undefined ? beat.duration : beat.sceneEnd - beat.sceneStart)
     );
-    applyCameraMotion(tl, sceneEl, beat.motionPreset, beat.cameraIntensity, start, duration);
-    applyActorAction(tl, sceneEl.querySelector(".layer-actor"), beat.actionType, start, duration);
+    // In 3D mode the Toybox engine owns camera, actor and 3D particles. The GSAP
+    // tweens here keep driving overlay effects, the badge and whisper-timed captions.
+    if (!toyboxActive()) {
+      applyCameraMotion(tl, sceneEl, beat.motionPreset, beat.cameraIntensity, start, duration);
+      applyActorAction(tl, sceneEl.querySelector(".layer-actor"), beat.actionType, start, duration);
+    }
     applyEffects(tl, sceneEl, beat.effectFlags || [], start, duration);
     applyBadgeAndCaptions(tl, sceneEl.querySelector(".layer-badge"), beat.wordTimings || [], start, duration);
     applyTemplateAccents(tl, sceneEl, start, duration);
@@ -1008,9 +1016,36 @@
     (data && data.beats ? data.beats : []).forEach((beat) => initBeat(tl, beat));
   }
 
+  /* The 3D stage is driven by a linear numeric time proxy on the paused master timeline.
+     Seeking the timeline to any time re-renders the exact same WebGL frame. */
+  function initToybox(tl, config) {
+    if (!tl || !config || !window.Toybox3D || typeof window.Toybox3D.init !== "function") return null;
+    window.Toybox3D.init(config);
+    const proxy = { t: 0 };
+    const total = Math.max(0.1, Number(config.totalDuration) || 0.1);
+    tl.fromTo(
+      proxy,
+      { t: 0 },
+      {
+        t: total,
+        duration: total,
+        ease: "none",
+        immediateRender: false,
+        onUpdate: function () {
+          window.Toybox3D.renderAtTime(proxy.t);
+        },
+      },
+      0
+    );
+    window.Toybox3D.renderAtTime(0);
+    return proxy;
+  }
+
   window.ShortRuntime = {
     initBeat: initBeat,
+    initToybox: initToybox,
     populateTimeline: populateTimeline,
+    isToyboxActive: toyboxActive,
     applyCameraMotion: applyCameraMotion,
     applyActorAction: applyActorAction,
     applyEffects: applyEffects,

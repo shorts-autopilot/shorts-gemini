@@ -43,6 +43,29 @@ const ALLOWED = {
   expressions: ["smile", "smug", "panic", "shock", "focused", "dizzy", "triumph", "deadpan"],
   lighting_grades: ["warm-sun", "cool-desat", "cyan-bounce", "golden-rim", "neon-glow", "warning-red", "spotlight-dark"],
   effect_flags: ["shake", "speedlines", "vignette", "flash", "particles-stars", "particles-bubbles", "particles-dust", "confetti"],
+  set_themes: [
+    "plaza-day",
+    "supermarket-aisle",
+    "science-lab",
+    "wooden-bridge",
+    "library-hall",
+    "ice-cream-street",
+    "rooftop-sky",
+  ],
+  camera_angles: ["eye-level", "low-angle", "high-orbit", "over-shoulder", "wide-side", "close-up-face", "dutch-tilt"],
+  camera_moves: ["dolly-in", "dolly-out", "orbit-left", "orbit-right", "pan-track", "whip-snap", "tilt-up", "tilt-down", "freeze-lock"],
+  prop_ids: [
+    "none",
+    "golden-broom",
+    "taco",
+    "banana-peel",
+    "shopping-cart",
+    "red-button",
+    "blue-button",
+    "giant-boots",
+    "ice-cream-tower",
+    "receipt",
+  ],
 };
 
 const TEMPLATE_GUIDE = [
@@ -79,6 +102,51 @@ const EXPRESSION_GUIDE = [
   "deadpan: flat unimpressed eyes and straight mouth.",
 ];
 
+const SET_THEME_GUIDE = [
+  "plaza-day: sunny town plaza with a stone fountain, benches, trees and lamp posts.",
+  "supermarket-aisle: colorful supermarket aisle with tall stocked shelves, glossy tiles and a checkout.",
+  "science-lab: cool blue lab with a pedestal button, floating crates and a hanging lamp.",
+  "wooden-bridge: planked bridge with railings and a sunny blocky town behind it.",
+  "library-hall: warm tall bookshelves, reading table and golden light beams.",
+  "ice-cream-street: pastel ice-cream storefront with a striped awning and picnic table.",
+  "rooftop-sky: high rooftop with floating obby platforms, a glowing sign and a golden sky.",
+];
+
+const CAMERA_ANGLE_GUIDE = [
+  "eye-level: straight-on camera at chest height.",
+  "low-angle: camera low near the ground looking up at the hero.",
+  "high-orbit: camera high above looking down at the set and hero.",
+  "over-shoulder: camera off to one side and slightly high for a three-quarter view.",
+  "wide-side: camera far to the side for a profile view across the set.",
+  "close-up-face: tight camera close to the hero's face.",
+  "dutch-tilt: tilted camera with a slanted horizon.",
+];
+
+const CAMERA_MOVE_GUIDE = [
+  "dolly-in: camera pushes closer to the hero during the beat.",
+  "dolly-out: camera pulls back from the hero during the beat.",
+  "orbit-left: camera sweeps around the hero to the left.",
+  "orbit-right: camera sweeps around the hero to the right.",
+  "pan-track: camera slides sideways with the hero and follows.",
+  "whip-snap: very fast whip swing that snaps into place early in the beat.",
+  "tilt-up: camera rises and tilts up toward the top of the scene.",
+  "tilt-down: camera drops and tilts down toward the ground.",
+  "freeze-lock: quick snap into a tight locked frame that holds still.",
+];
+
+const PROP_GUIDE = [
+  "none: no extra prop when the shot direction has no clear object.",
+  "golden-broom: a golden broom held in the hero's hand.",
+  "taco: a taco held in the hero's hand.",
+  "banana-peel: a banana peel on the ground near the hero's feet.",
+  "shopping-cart: a shopping cart beside the hero.",
+  "red-button: a big glowing red button on a pedestal with a DO NOT PRESS sign.",
+  "blue-button: a big glowing blue button on a pedestal with a DO NOT PRESS sign.",
+  "giant-boots: oversized red and gold boots on the hero's feet.",
+  "ice-cream-tower: a tall three-scoop ice-cream tower held in the hero's hand.",
+  "receipt: a long paper receipt held in the hero's hand.",
+];
+
 export function buildRequestPayload(alignedPlan) {
   // Only these fields are sent to Gemini: slug, beat_index, shot_direction, interrupt, caption_chunks.
   return {
@@ -105,21 +173,25 @@ export function buildRequestPayload(alignedPlan) {
 export function buildPrompt(payload) {
   const allowedJson = JSON.stringify(ALLOWED, null, 2);
   return [
-    "You are the art director for a 1080x1920 stylized 2D motion-graphics Short.",
+    "You are the art director for a 1080x1920 stylized 3D toybox motion-graphics Short (a blocky toy hero in a low-poly Three.js set with a real perspective camera).",
     "Choose visual treatments ONLY. Return exactly one JSON object. No markdown, no code fences, no notes, no HTML, no CSS, no GSAP.",
     "",
     "HARD RULES:",
     `1. "slug" must be exactly ${JSON.stringify(payload.slug)}.`,
     `2. "beats" must contain exactly ${payload.beats.length} objects, in order, with beat_index 0 through ${payload.beats.length - 1}.`,
-    "3. Read each beat's shot_direction carefully. Base every choice on the camera movement, body action, speed, impact and emotion words in that shot_direction. global_palette, template_id, motion_preset, camera_intensity, action_type, expression, lighting_grade and each effect flag MUST be copied from the ALLOWED VALUES below.",
+    "3. Read each beat's shot_direction carefully. Base every choice on the place, camera movement, camera angle, body action, speed, impact, objects and emotion words in that shot_direction. global_palette, template_id, motion_preset, camera_intensity, action_type, expression, lighting_grade, set_theme, camera_angle, camera_move, prop_id and each effect flag MUST be copied from the ALLOWED VALUES below.",
     "4. camera_intensity MUST reflect how strong or fast the camera move is: subtle for gentle or slow moves, medium for normal moves, intense for fast, steep, whip, snap or crash moves.",
     "5. action_type MUST be the closest match for what the avatar's body does in the shot_direction. expression MUST be the closest match for the avatar's face or mood in the shot_direction. Always choose the nearest allowed value; never invent a new value.",
-    "6. effect_flags is an array of 0 to 4 unique allowed flags. Pick effects that support the shot direction and mood.",
-    "7. highlight_word MUST be copied EXACTLY from that beat's caption_chunks words (same case and punctuation), preferably an uppercase stressed word. An uppercase run inside a mixed word is also valid (for example WHOSE from Wait—WHOSE). Never invent, translate, merge, or reword a caption word.",
-    "8. badge_text is optional: a short UI label of at most 18 characters (for example \"3.2★\" or \"VIP\"), with no <, >, tabs or newlines. Use null when no badge is useful.",
-    "9. If interrupt is \"pattern\", strongly prefer template_id \"pattern-interrupt\". If interrupt is \"outro\", strongly prefer \"outro-freeze\".",
-    "10. Prefer motion_preset values that fit the chosen template and shot_direction. Vary templates across beats; avoid repeating the same template more than twice in a row.",
-    "11. Never change caption wording, caption grouping, beat count, beat_index values, or shot_direction.",
+    "6. set_theme MUST be the closest 3D stage for the place where the beat happens. If no place is clear, keep the same set_theme as the previous beat or choose plaza-day for a new story.",
+    "7. camera_angle MUST be the closest camera height and framing: eye-level for normal, low-angle for a low hero shot, high-orbit for a high or overhead view, over-shoulder for a three-quarter/side-behind view, wide-side for a wide side view, close-up-face for a face close-up, dutch-tilt for a tilted shot.",
+    "8. camera_move MUST be the closest camera movement: dolly-in for push in/zoom in, dolly-out for pull back/zoom out, orbit-left or orbit-right for circle around, pan-track for tracking/following sideways, whip-snap for whip-pan/whip-cut, tilt-up for rising/tilting up, tilt-down for dropping/tilting down, freeze-lock for freeze-frame or locked hold.",
+    "9. prop_id MUST be the closest story object that appears or is clearly implied in the shot_direction (for example broom, taco, banana peel, shopping cart, red button, blue button, giant boots, ice-cream tower, receipt). Use \"none\" when no listed prop fits. Never invent a new prop.",
+    "10. effect_flags is an array of 0 to 4 unique allowed flags. Pick effects that support the shot direction and mood.",
+    "11. highlight_word MUST be copied EXACTLY from that beat's caption_chunks words (same case and punctuation), preferably an uppercase stressed word. An uppercase run inside a mixed word is also valid (for example WHOSE from Wait—WHOSE). Never invent, translate, merge, or reword a caption word.",
+    "12. badge_text is optional: a short UI label of at most 18 characters (for example \"3.2★\" or \"VIP\"), with no <, >, tabs or newlines. Use null when no badge is useful.",
+    "13. If interrupt is \"pattern\", strongly prefer template_id \"pattern-interrupt\". If interrupt is \"outro\", strongly prefer \"outro-freeze\".",
+    "14. Prefer motion_preset values that fit the chosen template and shot_direction. Vary templates across beats; avoid repeating the same template more than twice in a row.",
+    "15. Never change caption wording, caption grouping, beat count, beat_index values, or shot_direction.",
     "",
     "TEMPLATE GUIDE:",
     ...TEMPLATE_GUIDE.map((line) => `- ${line}`),
@@ -129,6 +201,18 @@ export function buildPrompt(payload) {
     "",
     "EXPRESSION GUIDE:",
     ...EXPRESSION_GUIDE.map((line) => `- ${line}`),
+    "",
+    "SET THEME GUIDE (3D stage):",
+    ...SET_THEME_GUIDE.map((line) => `- ${line}`),
+    "",
+    "CAMERA ANGLE GUIDE (3D camera placement):",
+    ...CAMERA_ANGLE_GUIDE.map((line) => `- ${line}`),
+    "",
+    "CAMERA MOVE GUIDE (3D camera motion over the beat):",
+    ...CAMERA_MOVE_GUIDE.map((line) => `- ${line}`),
+    "",
+    "PROP GUIDE (3D story prop):",
+    ...PROP_GUIDE.map((line) => `- ${line}`),
     "",
     "REQUIRED JSON SHAPE:",
     "{",
@@ -143,6 +227,10 @@ export function buildPrompt(payload) {
     '      "action_type": "one allowed action type",',
     '      "expression": "one allowed expression",',
     '      "lighting_grade": "one allowed lighting grade",',
+    '      "set_theme": "one allowed set theme",',
+    '      "camera_angle": "one allowed camera angle",',
+    '      "camera_move": "one allowed camera move",',
+    '      "prop_id": "one allowed prop id",',
     '      "effect_flags": ["allowed flag"],',
     '      "highlight_word": "EXACT_WORD_FROM_CAPTION",',
     '      "badge_text": "optional short badge or null"',
@@ -310,9 +398,9 @@ export async function callGeminiJson({
       parts: [
         {
           text:
-            "You are a strict JSON API and art director for stylized 2D motion-graphics Shorts. " +
-            "Read every beat's [shot direction] carefully: its camera movement, body action, speed, impact and emotion. " +
-            "Pick the closest allowed action_type, camera_intensity, and expression for that beat, plus the template, motion preset, lighting grade and effects. " +
+            "You are a strict JSON API and art director for stylized 3D toybox motion-graphics Shorts. " +
+            "Read every beat's [shot direction] carefully: its place, camera movement and angle, body action, speed, impact, objects and emotion. " +
+            "Pick the closest allowed set_theme, camera_angle, camera_move, prop_id, action_type, camera_intensity, and expression for that beat, plus the template, motion preset, lighting grade and effects. " +
             "Return only one JSON object that follows the requested JSON shape and uses only allowed enum values.",
         },
       ],

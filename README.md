@@ -1,14 +1,14 @@
 # Vertical Shorts Pipeline
 
-Turn plain-text story scripts into rendered **1080×1920 MP4 Shorts** on GitHub Actions. The pipeline uses **Kokoro-82M** for CPU text-to-speech, **faster-whisper** for word timing, the **free Gemini API** for JSON-only template selection, **HyperFrames (HTML + GSAP)** for deterministic motion graphics, and **FFmpeg** for one final audio mux.
+Turn plain-text story scripts into rendered **1080×1920 MP4 Shorts** on GitHub Actions. The pipeline uses **Kokoro-82M** for CPU text-to-speech, **faster-whisper** for word timing, the **free Gemini API** for JSON-only art direction, **HyperFrames (HTML + GSAP)** with a deterministic **Toybox 3D** stage (a local Three.js WebGL scene seeked by timeline time) for motion graphics, and **FFmpeg** for one final audio mux.
 
-No local PC, GPU, 3D renderer, or video-diffusion model is required.
+No local PC, GPU, cloud 3D renderer, or video-diffusion model is required. Three.js runs in headless Chrome on the CPU-only runner with SwiftShader software WebGL.
 
 > **Repository location:** This folder (`EXTRA STUFFS/`) is a self-contained repository. Copy or push its contents as the root of a new public GitHub repository. GitHub Actions reads `.github/workflows/` only from the repository root, not from a nested folder.
 
 ## What it makes
 
-Stylized 2D motion-graphics Shorts: blocky animated avatar rigs, dynamic camera pans/zooms/shakes, lighting grades, vignettes, deterministic particles, UI badges, and bold kinetic captions. It does not produce 3D renders or live gameplay footage.
+Stylized **Toybox 3D** motion-graphics Shorts: real 3D perspective sets, an articulated blocky toy hero with animated limbs and cartoon face decals, 3D props, a virtual camera that dollies, orbits, pans, tilts, whips or locks, lighting grades, vignettes, deterministic particles, UI badges, and bold kinetic captions over the 3D canvas. Scenes are rendered live frame by frame in headless Chrome; the pipeline does not use offline pre-rendered 3D animation or live gameplay footage.
 
 Target pacing is naturally about 27–38 seconds, not an exact 30.000-second lock. Spoken words are never trimmed.
 
@@ -17,9 +17,9 @@ Target pacing is naturally about 27–38 seconds, not an exact 30.000-second loc
 1. **`scripts/parse-shots.mjs`** reads `inputs/<file>.txt` and writes `build/<slug>/plan.json` and `build/stories-index.json`. It preserves exact caption casing and punctuation and creates normalized words only for Whisper matching.
 2. **`scripts/generate-tts.py`** synthesizes each beat with Kokoro-82M at 24 kHz mono, inserts deliberate gaps (0.22s normal, 0.45s before a pattern interrupt, 0.35s before an outro interrupt, 0.15s intro pad, 0.50s outro hold), and conforms the track to 48 kHz stereo WAV with optional gentle `atempo` inside ±8%. No words are cut. `audio-meta.json` records beat windows.
 3. **`scripts/align-whisper.py`** transcribes the conformed narration with faster-whisper (`base`, CPU, `int8`, word timestamps), aligns normalized words inside each beat window, maps times back to the original caption words, and interpolates any missed word. Output: `aligned-plan.json`.
-4. **`scripts/select-templates.mjs`** sends **one request per story** to Gemini with only the slug, beat index, shot direction, interrupt type, and caption chunks. Gemini returns strict JSON selecting fixed enum values. Ajv validates the result against `schemas/gemini-selection.schema.json`. The request asks for `application/json` output with `maxOutputTokens: 8192` and `thinkingBudget: 0` so thinking cannot cut the JSON short (the thinking setting is dropped once if a model rejects it). It does **not** send `responseJsonSchema`: Gemini rejects large enum schemas with HTTP 400 `schema produces a constraint that has too many states for serving`. The prompt lists the exact JSON shape and allowed values, and Ajv validates the answer locally. Fenced or prose-wrapped JSON is unwrapped before parsing. Retries: network errors, HTTP 429/5xx, unreadable or empty responses, invalid or truncated JSON, and schema failures up to 4 times with 5s, 15s, 45s, and 90s backoff. After an invalid answer, the next request adds `REPAIR REQUIRED` with the rejection reason and the previous answer so Gemini can fix it. JSON errors include the answer's `finishReason` (for example `MAX_TOKENS`). Output: `selection.json`.
-5. **`scripts/build-composition.mjs`** deterministically merges the plan, timings, selection, and pre-built templates into `build/<slug>/composition/index.html` plus copied CSS/JS assets. Gemini never writes HTML, CSS, GSAP, captions, or beat counts.
-6. **`scripts/validate-composition.mjs`** fails on leftover `{{`/`}}` tokens, root duration drift over 0.05s, wrong scene clip count, missing or altered caption chunks, missing timeline registration, or forbidden `@keyframes`, `Math.random`, `setInterval`, `setTimeout`, `requestAnimationFrame`, or `Date.now` in the output composition.
+4. **`scripts/select-templates.mjs`** sends **one request per story** to Gemini with only the slug, beat index, shot direction, interrupt type, and caption chunks. Gemini returns strict JSON selecting fixed enum values. Ajv validates the result against `schemas/gemini-selection.schema.json`. Each beat also selects four 3D stage fields — `set_theme`, `camera_angle`, `camera_move` and `prop_id` — whose exact allowed values and guides are listed in the prompt. The request asks for `application/json` output with `maxOutputTokens: 8192` and `thinkingBudget: 0` so thinking cannot cut the JSON short (the thinking setting is dropped once if a model rejects it). It does **not** send `responseJsonSchema`: Gemini rejects large enum schemas with HTTP 400 `schema produces a constraint that has too many states for serving`. The prompt lists the exact JSON shape and allowed values, and Ajv validates the answer locally. Fenced or prose-wrapped JSON is unwrapped before parsing. Retries: network errors, HTTP 429/5xx, unreadable or empty responses, invalid or truncated JSON, and schema failures up to 4 times with 5s, 15s, 45s, and 90s backoff. After an invalid answer, the next request adds `REPAIR REQUIRED` with the rejection reason and the previous answer so Gemini can fix it. JSON errors include the answer's `finishReason` (for example `MAX_TOKENS`). Output: `selection.json`.
+5. **`scripts/build-composition.mjs`** deterministically merges the plan, timings, selection, and pre-built templates into `build/<slug>/composition/index.html` plus copied CSS/JS assets. It also bundles the local Three.js module build with esbuild into `vendor/three.min.js` (no CDN fetch for Three.js), copies `templates/js/toybox3d/*.js`, and injects `window.TOYBOX_CONFIG = { totalDuration, palette, beats }` into `index.html`. Library-only timer/random helpers that the engine never calls are replaced with fixed stubs at bundle time, so the built vendor file also passes the forbidden-API scan. Gemini never writes HTML, CSS, GSAP, captions, or beat counts.
+6. **`scripts/validate-composition.mjs`** fails on leftover `{{`/`}}` tokens, root duration drift over 0.05s, wrong scene clip count, missing or altered caption chunks, missing timeline registration, or forbidden `@keyframes`, `Math.random`, `setInterval`, `setTimeout`, `requestAnimationFrame`, or `Date.now` in the output composition. It also checks `#toybox-canvas` at 1080×1920, the exact local script order, `vendor/three.min.js`, `window.Toybox3D`, the `window.ShortRuntime.initToybox(tl, window.TOYBOX_CONFIG)` call, and that every `TOYBOX_CONFIG` beat matches `selection.json` for `set_theme`, `camera_angle`, `camera_move` and `prop_id`.
 7. **`scripts/finalize.sh`** runs `npx hyperframes lint`, `npx hyperframes check --json`, renders a **silent** video, muxes narration once with FFmpeg (`-c:v copy -c:a aac -b:a 192k -shortest -movflags +faststart`), and verifies size (>100 KB), 1080×1920, video and audio streams, and duration within ±0.05s.
 
 Audio is never placed inside HyperFrames and FFmpeg at the same time. HyperFrames renders picture only; FFmpeg adds the single narration track.
@@ -35,6 +35,11 @@ Audio is never placed inside HyperFrames and FFmpeg at the same time. HyperFrame
 │   ├── styles/core.css
 │   ├── styles/captions.css
 │   ├── js/timeline-runtime.js
+│   ├── js/toybox3d/
+│   │   ├── textures.js
+│   │   ├── character-rig.js
+│   │   ├── environments.js
+│   │   └── engine.js
 │   └── scenes/
 │       ├── hero-dolly.html
 │       ├── whip-action.html
@@ -152,18 +157,33 @@ Output: `out/<slug>.mp4`. HyperFrames downloads or locates a headless browser fo
 - **Action types:** `walk-bounce`, `stomp-heavy`, `sprint-lean`, `slip-fall`, `jump-launch`, `idle-bob`, `tremble-nervous`, `victory-pose`, `freeze-shock`
 - **Expressions:** `smile`, `smug`, `panic`, `shock`, `focused`, `dizzy`, `triumph`, `deadpan`
 - **Lighting grades:** `warm-sun`, `cool-desat`, `cyan-bounce`, `golden-rim`, `neon-glow`, `warning-red`, `spotlight-dark`
+- **Set themes (3D stage):** `plaza-day`, `supermarket-aisle`, `science-lab`, `wooden-bridge`, `library-hall`, `ice-cream-street`, `rooftop-sky`
+- **Camera angles:** `eye-level`, `low-angle`, `high-orbit`, `over-shoulder`, `wide-side`, `close-up-face`, `dutch-tilt`
+- **Camera moves:** `dolly-in`, `dolly-out`, `orbit-left`, `orbit-right`, `pan-track`, `whip-snap`, `tilt-up`, `tilt-down`, `freeze-lock`
+- **Props:** `none`, `golden-broom`, `taco`, `banana-peel`, `shopping-cart`, `red-button`, `blue-button`, `giant-boots`, `ice-cream-tower`, `receipt`
 - **Effect flags:** `shake`, `speedlines`, `vignette`, `flash`, `particles-stars`, `particles-bubbles`, `particles-dust`, `confetti`
 
 `build-composition.mjs` validates every selected value again and checks that `highlight_word` is an exact word from that beat's caption. Gemini reads each beat's `[shot direction]` and picks the closest `action_type`, `camera_intensity`, and `expression` along with the template, motion preset, lighting grade, and effects. Each scene template adds its own signature look (for example, `whip-action` always has speed-lines, flash, and shake; `drop-reveal` always has dust and landing shake; `pattern-interrupt` always has vignette and flash). Gemini effect flags add to those signatures.
 
-Every scene uses the same layered stage: `.layer-bg`, `.layer-mid`, `.layer-ground`, `.layer-actor` (with shadow, legs, torso, arms, head, and a CSS expression face), `.layer-badge`, and `.layer-fx` (speed-lines, particles, vignette overlay, flash overlay). `timeline-runtime.js` drives every beat's full scene window with deterministic GSAP `fromTo` tweens: three-layer parallax camera motion (`0.35x / 0.70x / 1.0x` depth), limb/body actions, reactive effects, badge pop and drift, and Whisper-timed caption word pulses. Background and midground layers are 120% x 116% so pans, zooms, and shakes never reveal edges. The build emits one `window.ShortRuntime.initBeat(tl, {...})` call per beat with its timings, motion, action, expression, effects, and word timestamps.
+Every beat still emits a scene clip with the layered hooks (`.layer-bg`, `.layer-mid`, `.layer-ground`, `.layer-actor`, `.layer-badge`, `.layer-fx`). In 3D mode the CSS art layers are hidden; the clip is a transparent overlay that carries the lighting grade (`::after`), vignette, flash, speed-lines, template accents and badge over the shared `#toybox-canvas`.
+
+The Toybox 3D engine is split into four classic scripts (no ES-module CORS issues):
+
+- `textures.js` draws every texture on a 2D canvas: 8 face decals, 7 tileable ground patterns, 7 sky gradients, signs and a receipt.
+- `character-rig.js` builds the jointed blocky hero (root → body/shadow → torso → head, arms, legs) with a `rightHandMount`, attaches all 10 props, and applies all 9 actions as pure functions of local time (walk bounce, heavy stomp, sprint lean, slip fall, jump launch, idle bob, nervous tremble, victory pose, freeze shock).
+- `environments.js` builds the 7 low-poly sets with sky, fog, hemisphere fill, directional lights and slowly bobbing set pieces.
+- `engine.js` pre-builds each unique set once and one rig per beat, then `window.Toybox3D.renderAtTime(seconds)` selects the active beat, shows its set, applies the action, animates deterministic 3D particles, solves the camera from `camera_angle` + `camera_move` + `camera_intensity` + `shake`, and renders with one shared `1080×1920` antialiased `WebGLRenderer` (`preserveDrawingBuffer: true`, shadow maps off).
+
+The build emits one `window.ShortRuntime.initBeat(tl, {...})` call per beat for captions, overlays and badge, and one `window.ShortRuntime.initToybox(tl, window.TOYBOX_CONFIG)` call for the 3D stage.
 
 ### HyperFrames and GSAP contract
 
 - Root: `id="root"`, `data-composition-id="short-composition"`, `data-start="0"`, `data-width="1080"`, `data-height="1920"`, and `data-duration` locked to the measured final audio duration from `audio-meta.json` (3 decimals, far inside one frame at 30 fps).
 - Every scene wrapper and caption clip has `class="clip"`, `data-start`, and `data-duration`; scenes also have `data-role="scene"` and captions `data-role="captions"` with `data-track-kind="captions"`.
 - One paused GSAP master timeline is created in `index.html` and registered as `window.__timelines["short-composition"] = tl`.
-- GSAP loads from a pinned CDN build (`gsap@3.14.2`). All motion uses explicit absolute values. There are no CSS `@keyframes`, wall-clock timers, DOM measurements in callbacks, or unseeded random calls. Particle and speed-line starting positions are generated at build time with a seeded PRNG; trajectories use fixed deterministic offset tables and index-based offsets in `timeline-runtime.js`.
+- GSAP loads from a pinned CDN build (`gsap@3.14.2`). All motion uses explicit absolute values. There are no CSS `@keyframes`, wall-clock timers, DOM measurements in callbacks, or unseeded random calls. Particle and speed-line starting positions are generated at build time with a seeded PRNG; 2D trajectories use fixed offset tables and 3D particles use seeded index math in `engine.js`.
+- `#toybox-canvas` sits at `z-index: 0`; scene overlays sit at `z-index: 1`; captions sit at `z-index: 30`. The caption pill stays at `bottom: 380px` with thick stroke and shadow so text reads cleanly over bright 3D sets.
+- Deterministic 3D time: the paused master timeline tweens a numeric proxy `{ t: 0 } → { t: totalDuration }` with `ease: "none"`; its `onUpdate` calls `window.Toybox3D.renderAtTime(proxy.t)`. There is no WebGL animation loop. Seeking forward, backward, or to any exact timestamp produces the same 3D frame.
 - Captions are centered at `bottom: 380px` inside side margins of 72px. Scene content and badges stay within the top 180px / bottom 340px / side 72px safe area. Background layers fill the frame edge to edge.
 
 ## Timing details
@@ -176,21 +196,25 @@ Every scene uses the same layered stage: `.layer-bg`, `.layer-mid`, `.layer-grou
 
 ## Acceptance checks
 
-The pipeline was checked with synthetic timing and selection fixtures (no model downloads and no Gemini call):
+Checked with synthetic timing and selection fixtures (no model downloads and no real Gemini call):
 
-- The parser was tested on multi-beat story input (4 beats per story) and preserves stressed uppercase words and mixed uppercase runs such as `WHY` in `Wait—WHY`. Malformed inputs fail with a non-zero exit.
-- Template scan confirms all 8 scene partials exist and contain no `@keyframes`, `Math.random`, or timer calls.
-- Ajv schema validation accepts a valid selection and rejects invalid template IDs, motion presets, lighting grades, effect flags, missing beats, and extra properties.
-- `validate-composition.mjs` passes the valid build and exits non-zero for a removed caption clip, a leftover `{{TOKEN}}`, duration drift over 0.05s, and each forbidden API.
-- A synthetic 8-beat fixture using all 8 templates passes `npx hyperframes lint` and `npx hyperframes check --json` with 0 errors (`ok: true`, browser checks enabled).
-- `RENDER_QUALITY=draft bash scripts/finalize.sh <slug>` passes on a synthetic 15.7s fixture: 471 frames rendered silent, one FFmpeg mux, ffprobe confirms 1080×1920, H.264 video + AAC audio, 1.33 MB, duration 15.700s (delta 0.000s).
-- `select-templates.mjs` was tested with a mocked `fetch`: the request body contains no `responseJsonSchema`; fenced, prose-wrapped, and trailing-comma JSON parse correctly; an invalid answer is retried with a `REPAIR REQUIRED` prompt that shows the rejection reason and previous answer, and the repaired answer succeeds; retries at 5000/15000/45000/90000 ms cover HTTP 429/5xx, truncated JSON (`MAX_TOKENS`), and schema failures; no retry for other HTTP 400 errors; a 400 that rejects `thinkingConfig` is retried once without it; and a clear error when `GEMINI_API_KEY` is missing.
+- Parser: `node scripts/parse-shots.mjs inputs/sample_batch.txt` returns 5 stories with 7 beats each (`ok: true`), keeping stressed uppercase words and mixed uppercase runs.
+- Schema: Ajv accepts a valid 7-beat selection with the 4 new 3D fields and rejects an invalid value or a missing field for each of `set_theme`, `camera_angle`, `camera_move` and `prop_id`. `build-composition.mjs` also rejects invalid values for all four fields.
+- Gemini contract (mocked `fetch`): the prompt lists every 3D enum value and guide; the request body has `responseMimeType: "application/json"`, `thinkingConfig: { thinkingBudget: 0 }`, `maxOutputTokens: 8192` and no `responseJsonSchema`. The tolerant JSON parser, `REPAIR REQUIRED` retry after a bad answer, HTTP 429/5xx backoff, `thinkingConfig` fallback and missing-key error from the earlier fix are unchanged and re-checked with mocked responses.
+- Build + validate: a 7-beat story fixture (`the-star-rating-town`, 27 caption chunks) and a 10-beat showcase fixture that covers every theme, angle, move, action, expression and prop build with `validate-composition.mjs` returning `ok: true`, 0 errors and 0 forbidden APIs. `vendor/three.min.js` is bundled locally with esbuild and passes the same forbidden-API scan as first-party files.
+- Negative checks (13/13 pass): injecting `Math.random` into `engine.js` or `requestAnimationFrame` into the vendor bundle, removing `#toybox-canvas`, reordering scripts, deleting `vendor/three.min.js`, removing the `initToybox` call, or mismatching a `TOYBOX_CONFIG` beat all fail validation.
+- `npx hyperframes lint`: 0 errors (36 composition warnings). `npx hyperframes check --json`: `ok: true`, browser checks enabled (`browserSkipped: false`), runtime, layout, craft and contrast all ok.
+- 3D motion proof, same beat (`npx hyperframes snapshot --at 0.1,0.85,1.6` on the science-lab beat): the canvas is never blank; the low-angle camera orbits from the hero's right to the left with clear set parallax; the stomp lift, arms, torso and props change between frames; the caption (`In this TOWN`, `everyone HAS`) and HUD badge (`DON'T PRESS`) stay sharp and readable over the 3D scene.
+- Scene coverage: snapshots across a 10-beat showcase confirm all 7 sets (plaza, supermarket, science lab, wooden bridge, library, ice-cream street, rooftop), all 7 angles, all 9 moves, all 9 actions, all 8 faces and all 10 props render without page errors.
+- Determinism: seeking 0.3 → 0.9 → 0.3 gives an identical canvas hash. A 30-frame sweep over the 10-beat showcase produced 30 distinct 3D frames, 30 distinct camera poses, beat order 0–9, zero page errors, and the same canvas hash when seeking forward then back to the same timestamp.
+- `RENDER_QUALITY=draft bash scripts/finalize.sh the-star-rating-town` passes: lint + check, 393 silent frames rendered at 30 fps (13.1s video, software WebGL, 3m 28s on 2 CPU cores), one FFmpeg mux; ffprobe confirms 1080×1920, H.264 video + AAC audio, 10.5 MB, duration 13.100s (delta 0.000s). A frame extracted from the MP4 at 0.9s shows the 3D lab, hero, badge and caption text.
 
-**Not run in the development sandbox:** real Kokoro TTS, real faster-whisper transcription, a real Gemini API call, and the GitHub Actions workflow itself. The first Actions run is the first true end-to-end test with model weights, network Gemini access, and a real runner browser. `npx hyperframes doctor` is the quickest CI diagnostic if the runner browser or Chrome libraries are missing.
+**Not run in the development sandbox:** real Kokoro TTS, real faster-whisper transcription, a real Gemini API call, and the GitHub Actions workflow itself. HyperFrames automatically launches Chrome with `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader` on CPU runners, so `.github/workflows/render-shorts.yml` needs no extra WebGL flags. The sandbox had no root access, so Chrome's missing shared libraries and fontconfig were supplied from a temporary local prefix for verification only; nothing outside the repository was changed for CI.
 
 ## Limitations
 
 - This is a template system, not a generative video model. Gemini chooses looks only; it cannot invent new scenes or rewrite text.
 - Free-tier Gemini quotas and model IDs can change. Update `GEMINI_MODEL` or the enum lists in the schema, scripts, and templates together if you add new options.
-- HyperFrames loads GSAP from jsDelivr at check/render time, so the runner needs network access to that CDN.
+- 3D scenes are stylized low-poly primitives built in code (no imported model files) and drawn with software WebGL in headless Chrome. Rendering is CPU-bound.
+- HyperFrames loads GSAP from jsDelivr at check/render time, so the runner needs network access to that CDN. Three.js itself is bundled locally into `vendor/three.min.js`.
 - `mode`/permissions: the workflow only needs `contents: read`. It uploads artifacts and does not publish videos automatically.

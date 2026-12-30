@@ -39,6 +39,10 @@
           "action_type",
           "expression",
           "lighting_grade",
+          "set_theme",
+          "camera_angle",
+          "camera_move",
+          "prop_id",
           "effect_flags",
           "highlight_word"
         ],
@@ -116,6 +120,59 @@
               "neon-glow",
               "warning-red",
               "spotlight-dark"
+            ]
+          },
+          "set_theme": {
+            "type": "string",
+            "enum": [
+              "plaza-day",
+              "supermarket-aisle",
+              "science-lab",
+              "wooden-bridge",
+              "library-hall",
+              "ice-cream-street",
+              "rooftop-sky"
+            ]
+          },
+          "camera_angle": {
+            "type": "string",
+            "enum": [
+              "eye-level",
+              "low-angle",
+              "high-orbit",
+              "over-shoulder",
+              "wide-side",
+              "close-up-face",
+              "dutch-tilt"
+            ]
+          },
+          "camera_move": {
+            "type": "string",
+            "enum": [
+              "dolly-in",
+              "dolly-out",
+              "orbit-left",
+              "orbit-right",
+              "pan-track",
+              "whip-snap",
+              "tilt-up",
+              "tilt-down",
+              "freeze-lock"
+            ]
+          },
+          "prop_id": {
+            "type": "string",
+            "enum": [
+              "none",
+              "golden-broom",
+              "taco",
+              "banana-peel",
+              "shopping-cart",
+              "red-button",
+              "blue-button",
+              "giant-boots",
+              "ice-cream-tower",
+              "receipt"
             ]
           },
           "effect_flags": {

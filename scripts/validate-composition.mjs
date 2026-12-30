@@ -11,6 +11,16 @@ import { fileURLToPath } from "node:url";
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const PROJECT_ROOT = path.resolve(SCRIPT_DIR, "..");
 
+const REQUIRED_LOCAL_SCRIPTS = [
+  "./vendor/three.min.js",
+  "./js/toybox3d/textures.js",
+  "./js/toybox3d/character-rig.js",
+  "./js/toybox3d/environments.js",
+  "./js/toybox3d/engine.js",
+  "./js/timeline-runtime.js",
+];
+const TOYBOX_BEAT_FIELDS = ["set_theme", "camera_angle", "camera_move", "prop_id"];
+
 function decodeHtml(text) {
   return String(text)
     .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
@@ -99,6 +109,83 @@ export function validateComposition({ slug, projectRoot = PROJECT_ROOT }) {
         `duration drift: root data-duration=${duration.toFixed(3)}s vs audio-meta total_duration=${audioDuration.toFixed(3)}s ` +
           `(difference ${Math.abs(duration - audioDuration).toFixed(3)}s > 0.05s)`
       );
+    }
+  }
+
+  // 2b. Toybox 3D stage: canvas, local script order, engine bundle and config.
+  const canvasTagMatch = html.match(/<canvas\b[^>]*\bid="toybox-canvas"[^>]*>/i);
+  if (!canvasTagMatch) {
+    errors.push('3D canvas with id="toybox-canvas" not found in index.html');
+  } else {
+    const canvasWidth = getAttr(canvasTagMatch[0], "width");
+    const canvasHeight = getAttr(canvasTagMatch[0], "height");
+    if (canvasWidth !== "1080" || canvasHeight !== "1920") {
+      errors.push(`#toybox-canvas is ${canvasWidth}x${canvasHeight}, expected 1080x1920`);
+    }
+  }
+  const localScripts = [];
+  const scriptRe = /<script\b[^>]*\bsrc="([^"]+)"[^>]*>/gi;
+  let scriptMatch;
+  while ((scriptMatch = scriptRe.exec(html))) {
+    const src = scriptMatch[1];
+    if (!/^https?:\/\//i.test(src)) localScripts.push(src);
+  }
+  const scriptOrderOk =
+    localScripts.length === REQUIRED_LOCAL_SCRIPTS.length &&
+    REQUIRED_LOCAL_SCRIPTS.every((src, index) => localScripts[index] === src);
+  if (!scriptOrderOk) {
+    errors.push(
+      `local script order is [${localScripts.join(", ")}], expected [${REQUIRED_LOCAL_SCRIPTS.join(", ")}]`
+    );
+  }
+  for (const rel of REQUIRED_LOCAL_SCRIPTS) {
+    if (!fs.existsSync(path.join(compositionDir, rel))) errors.push(`missing 3D asset: ${rel}`);
+  }
+  const enginePath = path.join(compositionDir, "js", "toybox3d", "engine.js");
+  if (fs.existsSync(enginePath) && !/window\.Toybox3D\s*=/.test(fs.readFileSync(enginePath, "utf8"))) {
+    errors.push("window.Toybox3D is not defined in js/toybox3d/engine.js");
+  }
+  const runtimePath = path.join(compositionDir, "js", "timeline-runtime.js");
+  if (fs.existsSync(runtimePath) && !/window\.Toybox3D\.renderAtTime\s*\(/.test(fs.readFileSync(runtimePath, "utf8"))) {
+    errors.push("timeline-runtime.js does not drive window.Toybox3D.renderAtTime");
+  }
+  if (!/window\.ShortRuntime\.initToybox\s*\(\s*tl\s*,\s*window\.TOYBOX_CONFIG\s*\)/.test(html)) {
+    errors.push("index.html does not call window.ShortRuntime.initToybox(tl, window.TOYBOX_CONFIG)");
+  }
+  const configMatch = html.match(/^[ \t]*window\.TOYBOX_CONFIG\s*=\s*(\{.*\});[ \t]*$/m);
+  let toyboxConfig = null;
+  if (!configMatch) {
+    errors.push("window.TOYBOX_CONFIG assignment not found in index.html");
+  } else {
+    try {
+      toyboxConfig = JSON.parse(configMatch[1]);
+    } catch (error) {
+      errors.push(`window.TOYBOX_CONFIG is not valid JSON: ${error.message}`);
+    }
+  }
+  if (toyboxConfig) {
+    const configDuration = Number(toyboxConfig.totalDuration);
+    const audioDuration = Number(audioMeta.total_duration);
+    if (!(configDuration > 0) || !(audioDuration > 0) || Math.abs(configDuration - audioDuration) > 0.05) {
+      errors.push(`window.TOYBOX_CONFIG totalDuration=${toyboxConfig.totalDuration} does not match audio-meta ${audioMeta.total_duration}`);
+    }
+    const cfgBeats = Array.isArray(toyboxConfig.beats) ? toyboxConfig.beats : [];
+    const planBeatCount = Array.isArray(plan.beats) ? plan.beats.length : 0;
+    if (cfgBeats.length !== planBeatCount) {
+      errors.push(`window.TOYBOX_CONFIG beat count ${cfgBeats.length} does not equal plan beat count ${planBeatCount}`);
+    }
+    for (let i = 0; i < cfgBeats.length; i += 1) {
+      const cfgBeat = cfgBeats[i] || {};
+      const selBeat = selection.beats && selection.beats[i];
+      for (const field of TOYBOX_BEAT_FIELDS) {
+        if (typeof cfgBeat[field] !== "string" || !cfgBeat[field]) {
+          errors.push(`window.TOYBOX_CONFIG beat ${i} is missing ${field}`);
+        } else if (selBeat && cfgBeat[field] !== selBeat[field]) {
+          errors.push(`window.TOYBOX_CONFIG beat ${i} ${field} "${cfgBeat[field]}" does not match selection "${selBeat[field]}"`);
+        }
+      }
+      if (!(Number(cfgBeat.duration) > 0)) errors.push(`window.TOYBOX_CONFIG beat ${i} has invalid duration`);
+      if (!Array.isArray(cfgBeat.effect_flags)) errors.push(`window.TOYBOX_CONFIG beat ${i} is missing effect_flags`);
     }
   }
 

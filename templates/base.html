@@ -21,16 +21,25 @@
       data-slug="{{SLUG}}"
       data-palette="{{PALETTE}}"
     >
-      <!-- Injected scene clips -->
+      <!-- Toybox 3D stage (drawn by Three.js from the paused master timeline) -->
+      <canvas id="toybox-canvas" width="1080" height="1920" aria-hidden="true"></canvas>
+      <!-- Injected scene overlays (badge, lighting grade, flash, vignette) -->
 {{SCENE_CLIPS}}
       <!-- Injected caption clips -->
 {{CAPTION_CLIPS}}
     </div>
 
+    <script src="./vendor/three.min.js"></script>
+    <script src="./js/toybox3d/textures.js"></script>
+    <script src="./js/toybox3d/character-rig.js"></script>
+    <script src="./js/toybox3d/environments.js"></script>
+    <script src="./js/toybox3d/engine.js"></script>
     <script src="./js/timeline-runtime.js"></script>
     <script>
+      window.TOYBOX_CONFIG = {{TOYBOX_CONFIG}};
       const tl = gsap.timeline({ paused: true });
 {{BEAT_INIT_CALLS}}
+      window.ShortRuntime.initToybox(tl, window.TOYBOX_CONFIG);
       window.__timelines = window.__timelines || {};
       window.__timelines["short-composition"] = tl;
     </script>
