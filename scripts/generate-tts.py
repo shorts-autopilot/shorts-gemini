@@ -97,7 +97,7 @@ def synthesize_beats(plan: dict, audio_dir: Path, voice: str) -> list[Path]:
         from kokoro import KPipeline
     except ImportError as exc:
         raise RuntimeError(
-            "Missing TTS dependency. Run: pip install --index-url https://download.pytorch.org/whl/cpu torch "
+            "Missing TTS dependency. Run: pip install --index-url https://download.pytorch.org/whl/cpu \"torch==2.15.0\" "
             "&& pip install -r requirements.txt"
         ) from exc
 

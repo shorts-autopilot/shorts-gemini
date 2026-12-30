@@ -175,7 +175,8 @@ jobs:
       - name: Install CPU-only Python dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          # Pin CPU PyTorch 2.15.0: torch 2.16 removed torch.jit.script, which Kokoro's curated-transformers dependency needs.
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.15.0"
           python -m pip install -r requirements.txt
 
       - name: Generate Kokoro narration

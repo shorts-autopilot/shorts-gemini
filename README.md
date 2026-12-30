@@ -108,7 +108,7 @@ The render jobs use `max-parallel: 1` to respect Gemini free-tier rate limits an
 
 ### Caches and CPU-only install
 
-The workflow runs on `ubuntu-latest` (standard Linux CPU runner, about 16 GB RAM and 14 GB disk). It caches `node_modules`, pip packages, Kokoro weights, and faster-whisper weights. It installs `ffmpeg` and `espeak-ng`, installs CPU-only PyTorch from `https://download.pytorch.org/whl/cpu`, then installs `requirements.txt`. No CUDA packages are requested.
+The workflow runs on `ubuntu-latest` (standard Linux CPU runner, about 16 GB RAM and 14 GB disk). It caches `node_modules`, pip packages, Kokoro weights, and faster-whisper weights. It installs `ffmpeg` and `espeak-ng`, installs CPU-only PyTorch `2.15.0` from `https://download.pytorch.org/whl/cpu` (pinned because torch 2.16 removed `torch.jit.script`, which Kokoro's `curated-transformers` dependency needs), then installs `requirements.txt`. No CUDA packages are requested.
 
 Gemini model weights are not used locally. Kokoro and Whisper model weights are cached under `.cache/` in the workspace. Temporary WAV, composition, silent video, and frame files are removed at the end of each render job after artifacts are uploaded.
 
@@ -118,7 +118,7 @@ A local run is optional; GitHub Actions is the supported path. You need Node.js 
 
 ```bash
 npm install
-python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.15.0"
 python -m pip install -r requirements.txt
 
 node scripts/parse-shots.mjs inputs/your-stories.txt
