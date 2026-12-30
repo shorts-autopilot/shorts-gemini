@@ -42,6 +42,19 @@ export const ALLOWED_MOTIONS = [
   "handheld-bob",
   "freeze-tilt",
 ];
+export const ALLOWED_CAMERA_INTENSITIES = ["subtle", "medium", "intense"];
+export const ALLOWED_ACTION_TYPES = [
+  "walk-bounce",
+  "stomp-heavy",
+  "sprint-lean",
+  "slip-fall",
+  "jump-launch",
+  "idle-bob",
+  "tremble-nervous",
+  "victory-pose",
+  "freeze-shock",
+];
+export const ALLOWED_EXPRESSIONS = ["smile", "smug", "panic", "shock", "focused", "dizzy", "triumph", "deadpan"];
 export const ALLOWED_LIGHTING = [
   "warm-sun",
   "cool-desat",
@@ -84,17 +97,6 @@ const TEMPLATE_DEFAULT_BADGES = {
   "drop-reveal": "DROP!",
   "pattern-interrupt": "WAIT…",
   "outro-freeze": "FREEZE FRAME",
-};
-
-const AVATAR_VARIANTS = {
-  "hero-dolly": [["pose-wave", "eyes-open"], ["pose-open", "eyes-scan"]],
-  "whip-action": [["pose-point", "eyes-sharp"], ["pose-cheer", "eyes-wide"]],
-  "snap-closeup": [["pose-brace", "eyes-wide"], ["pose-guard", "eyes-sharp"]],
-  "orbit-high": [["pose-open", "eyes-scan"], ["pose-wave", "eyes-side"]],
-  "side-track": [["pose-stride", "eyes-side"], ["pose-point", "eyes-open"]],
-  "drop-reveal": [["pose-drop", "eyes-wide"], ["pose-cheer", "eyes-wide"]],
-  "pattern-interrupt": [["pose-guard", "eyes-blink"], ["pose-brace", "eyes-sharp"]],
-  "outro-freeze": [["pose-point", "eyes-wide"], ["pose-cheer", "eyes-sharp"]],
 };
 
 function round3(value) {
@@ -209,6 +211,15 @@ function sizeClassFor(text) {
   if (len <= 26) return "cap-size-md";
   if (len <= 36) return "cap-size-sm";
   return "cap-size-xs";
+}
+
+function buildBadgeHtml(badgeText, templateId) {
+  const meter =
+    templateId === "hero-dolly" ? '<span class="badge-meter"><i class="badge-meter-fill"></i></span>' : "";
+  return (
+    `<div class="ui-badge"><span class="badge-dot"></span>` +
+    `<span class="badge-label">${escapeHtml(badgeText)}</span>${meter}</div>`
+  );
 }
 
 function buildSpeedlines(seedKey) {
@@ -378,6 +389,15 @@ export function validateInputs(alignedPlan, selection, audioMeta, slug) {
     if (Number(selBeat.beat_index) !== i) throw new Error(`selection beat ${i} has beat_index ${selBeat.beat_index}`);
     if (!ALLOWED_TEMPLATES.includes(selBeat.template_id)) throw new Error(`invalid template_id: ${selBeat.template_id}`);
     if (!ALLOWED_MOTIONS.includes(selBeat.motion_preset)) throw new Error(`invalid motion_preset: ${selBeat.motion_preset}`);
+    if (!ALLOWED_CAMERA_INTENSITIES.includes(selBeat.camera_intensity)) {
+      throw new Error(`invalid camera_intensity: ${selBeat.camera_intensity}`);
+    }
+    if (!ALLOWED_ACTION_TYPES.includes(selBeat.action_type)) {
+      throw new Error(`invalid action_type: ${selBeat.action_type}`);
+    }
+    if (!ALLOWED_EXPRESSIONS.includes(selBeat.expression)) {
+      throw new Error(`invalid expression: ${selBeat.expression}`);
+    }
     if (!ALLOWED_LIGHTING.includes(selBeat.lighting_grade)) throw new Error(`invalid lighting_grade: ${selBeat.lighting_grade}`);
     if (!Array.isArray(selBeat.effect_flags)) throw new Error("effect_flags must be an array");
     for (const flag of selBeat.effect_flags) {
@@ -422,6 +442,13 @@ export function buildComposition({ slug, projectRoot = PROJECT_ROOT }) {
   }
   boundaries.push(totalR);
 
+  const { htmlParts: captionHtml, captionData } = buildCaptionClips(alignedPlan, selection, totalR);
+  const captionsByBeat = new Map();
+  for (const caption of captionData) {
+    if (!captionsByBeat.has(caption.beatIndex)) captionsByBeat.set(caption.beatIndex, []);
+    captionsByBeat.get(caption.beatIndex).push(caption);
+  }
+
   const sceneHtml = [];
   const sceneData = [];
   for (let i = 0; i < beats.length; i += 1) {
@@ -441,13 +468,26 @@ export function buildComposition({ slug, projectRoot = PROJECT_ROOT }) {
     const effectiveEffects = [...new Set([...selectedEffects, ...TEMPLATE_SIGNATURE_EFFECTS[templateId]])];
     const hasParticles = effectiveEffects.some((flag) => PARTICLE_FLAGS.includes(flag));
     const badgeText = String(selBeat.badge_text ?? "").trim() || TEMPLATE_DEFAULT_BADGES[templateId] || "SHORT";
-    const pose = AVATAR_VARIANTS[templateId][beatIndex % AVATAR_VARIANTS[templateId].length];
     const seedKey = `${slug}|${beatIndex}|${templateId}|${selBeat.motion_preset}`;
-    // Only fx-vignette belongs on the scene wrapper. Classes such as fx-flash and
-    // fx-speedlines style the dedicated inner effect layers, not the whole scene.
-    const sceneClasses = [`grade-${selBeat.lighting_grade}`, ...(effectiveEffects.includes("vignette") ? ["fx-vignette"] : [])].join(" ");
+    // Keep the scene wrapper free of effect classes. Grade lighting is a pseudo-element
+    // and flash, vignette, speed-lines and particles live in dedicated child overlays.
+    const sceneClasses = `grade-${selBeat.lighting_grade}`;
     const particlesHtml = hasParticles ? buildParticleGroups(effectiveEffects, seedKey, templateId) : "";
     const speedlinesHtml = effectiveEffects.includes("speedlines") ? buildSpeedlines(seedKey) : "";
+    const beatCaptions = captionsByBeat.get(beatIndex) || [];
+    const wordTimings = [];
+    for (const caption of beatCaptions) {
+      for (let wordIndex = 0; wordIndex < caption.words.length; wordIndex += 1) {
+        const word = caption.words[wordIndex];
+        wordTimings.push({
+          clipId: caption.clipId,
+          wordIndex,
+          text: word.text,
+          start: round3(word.start),
+          end: round3(word.end),
+        });
+      }
+    }
 
     const values = {
       BEAT_ID: beatId,
@@ -459,19 +499,31 @@ export function buildComposition({ slug, projectRoot = PROJECT_ROOT }) {
       SCENE_CLASSES: sceneClasses,
       LIGHTING_GRADE: selBeat.lighting_grade,
       BADGE_TEXT: escapeHtml(badgeText),
-      AVATAR_POSE: pose[0],
-      AVATAR_EYES: pose[1],
+      BADGE_HTML: buildBadgeHtml(badgeText, templateId),
+      ACTION_TYPE: selBeat.action_type,
+      EXPRESSION: selBeat.expression,
       PARTICLE_GROUPS: particlesHtml,
       SPEEDLINES: speedlinesHtml,
       FX_PARTICLES_CLASS: hasParticles ? "fx-particles-on" : "",
     };
     sceneHtml.push(replaceTokens(sceneTemplate, values, `templates/scenes/${templateId}.html`).trim());
 
+    const beatCaptionsForRuntime = beatCaptions.map((caption) => ({
+      clipId: caption.clipId,
+      start: caption.start,
+      end: caption.end,
+    }));
+
     sceneData.push({
       beatId,
       beatIndex,
       templateId,
+      start: sceneStart,
+      duration: sceneDuration,
       motionPreset: selBeat.motion_preset,
+      cameraIntensity: selBeat.camera_intensity,
+      actionType: selBeat.action_type,
+      expression: selBeat.expression,
       lightingGrade: selBeat.lighting_grade,
       effectFlags: effectiveEffects,
       selectedEffectFlags: selectedEffects,
@@ -482,24 +534,19 @@ export function buildComposition({ slug, projectRoot = PROJECT_ROOT }) {
       sceneStart,
       sceneEnd,
       sceneDuration,
+      captions: beatCaptionsForRuntime,
+      wordTimings,
     });
   }
 
-  const { htmlParts: captionHtml, captionData } = buildCaptionClips(alignedPlan, selection, totalR);
-
-  const compositionData = {
-    slug,
-    title: alignedPlan.title || slug,
-    totalDuration: round3(audioMeta.total_duration),
-    fps: 30,
-    palette: selection.global_palette,
-    beats: sceneData,
-    captions: captionData,
-  };
-  const dataJson = JSON.stringify(compositionData, null, 2)
-    .replace(/</g, "\\u003c")
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
+  const serializeForScript = (value) =>
+    JSON.stringify(value)
+      .replace(/</g, "\\u003c")
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029");
+  const beatInitCalls = sceneData
+    .map((beatConfig) => `      window.ShortRuntime.initBeat(tl, ${serializeForScript(beatConfig)});`)
+    .join("\n");
 
   const baseValues = {
     TITLE: escapeHtml(alignedPlan.title || slug),
@@ -508,7 +555,7 @@ export function buildComposition({ slug, projectRoot = PROJECT_ROOT }) {
     TOTAL_DURATION: totalStr,
     SCENE_CLIPS: sceneHtml.map((block) => block.replace(/^/gm, "      ")).join("\n"),
     CAPTION_CLIPS: captionHtml.map((block) => block.replace(/^/gm, "      ")).join("\n"),
-    COMPOSITION_DATA: dataJson,
+    BEAT_INIT_CALLS: beatInitCalls,
   };
   const indexHtml = replaceTokens(baseTemplate, baseValues, "templates/base.html");
 

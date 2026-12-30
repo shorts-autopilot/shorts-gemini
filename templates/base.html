@@ -30,7 +30,7 @@
     <script src="./js/timeline-runtime.js"></script>
     <script>
       const tl = gsap.timeline({ paused: true });
-      window.ShortRuntime.populateTimeline(tl, {{COMPOSITION_DATA}});
+{{BEAT_INIT_CALLS}}
       window.__timelines = window.__timelines || {};
       window.__timelines["short-composition"] = tl;
     </script>

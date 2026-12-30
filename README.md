@@ -148,17 +148,22 @@ Output: `out/<slug>.mp4`. HyperFrames downloads or locates a headless browser fo
 - **Palettes:** `pastel-day`, `neon-lab`, `golden-hour`, `supermarket-pop`, `library-warm`, `sky-arcade`
 - **Templates:** `hero-dolly`, `whip-action`, `snap-closeup`, `orbit-high`, `side-track`, `drop-reveal`, `pattern-interrupt`, `outro-freeze`
 - **Motion presets:** `dolly-in`, `dolly-out`, `pan-left`, `pan-right`, `tilt-up`, `tilt-down`, `zoom-punch`, `handheld-bob`, `freeze-tilt`
+- **Camera intensity:** `subtle`, `medium`, `intense` (0.6x, 1.0x, 1.5x movement)
+- **Action types:** `walk-bounce`, `stomp-heavy`, `sprint-lean`, `slip-fall`, `jump-launch`, `idle-bob`, `tremble-nervous`, `victory-pose`, `freeze-shock`
+- **Expressions:** `smile`, `smug`, `panic`, `shock`, `focused`, `dizzy`, `triumph`, `deadpan`
 - **Lighting grades:** `warm-sun`, `cool-desat`, `cyan-bounce`, `golden-rim`, `neon-glow`, `warning-red`, `spotlight-dark`
 - **Effect flags:** `shake`, `speedlines`, `vignette`, `flash`, `particles-stars`, `particles-bubbles`, `particles-dust`, `confetti`
 
-`build-composition.mjs` validates every selected value again and checks that `highlight_word` is an exact word from that beat's caption. Each scene template adds its own signature look (for example, `whip-action` always has speed-lines, flash, and shake; `drop-reveal` always has dust and landing shake; `pattern-interrupt` always has vignette and flash). Gemini effect flags add to those signatures.
+`build-composition.mjs` validates every selected value again and checks that `highlight_word` is an exact word from that beat's caption. Gemini reads each beat's `[shot direction]` and picks the closest `action_type`, `camera_intensity`, and `expression` along with the template, motion preset, lighting grade, and effects. Each scene template adds its own signature look (for example, `whip-action` always has speed-lines, flash, and shake; `drop-reveal` always has dust and landing shake; `pattern-interrupt` always has vignette and flash). Gemini effect flags add to those signatures.
+
+Every scene uses the same layered stage: `.layer-bg`, `.layer-mid`, `.layer-ground`, `.layer-actor` (with shadow, legs, torso, arms, head, and a CSS expression face), `.layer-badge`, and `.layer-fx` (speed-lines, particles, vignette overlay, flash overlay). `timeline-runtime.js` drives every beat's full scene window with deterministic GSAP `fromTo` tweens: three-layer parallax camera motion (`0.35x / 0.70x / 1.0x` depth), limb/body actions, reactive effects, badge pop and drift, and Whisper-timed caption word pulses. Background and midground layers are 120% x 116% so pans, zooms, and shakes never reveal edges. The build emits one `window.ShortRuntime.initBeat(tl, {...})` call per beat with its timings, motion, action, expression, effects, and word timestamps.
 
 ### HyperFrames and GSAP contract
 
 - Root: `id="root"`, `data-composition-id="short-composition"`, `data-start="0"`, `data-width="1080"`, `data-height="1920"`, and `data-duration` locked to the measured final audio duration from `audio-meta.json` (3 decimals, far inside one frame at 30 fps).
 - Every scene wrapper and caption clip has `class="clip"`, `data-start`, and `data-duration`; scenes also have `data-role="scene"` and captions `data-role="captions"` with `data-track-kind="captions"`.
 - One paused GSAP master timeline is created in `index.html` and registered as `window.__timelines["short-composition"] = tl`.
-- GSAP loads from a pinned CDN build (`gsap@3.14.2`). All motion uses explicit absolute values. There are no CSS `@keyframes`, wall-clock timers, DOM measurements in callbacks, or unseeded random calls. Particle and speed-line positions are generated at build time with a seeded PRNG; trajectories use a seeded PRNG in `timeline-runtime.js`.
+- GSAP loads from a pinned CDN build (`gsap@3.14.2`). All motion uses explicit absolute values. There are no CSS `@keyframes`, wall-clock timers, DOM measurements in callbacks, or unseeded random calls. Particle and speed-line starting positions are generated at build time with a seeded PRNG; trajectories use fixed deterministic offset tables and index-based offsets in `timeline-runtime.js`.
 - Captions are centered at `bottom: 380px` inside side margins of 72px. Scene content and badges stay within the top 180px / bottom 340px / side 72px safe area. Background layers fill the frame edge to edge.
 
 ## Timing details

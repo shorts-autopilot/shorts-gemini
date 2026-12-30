@@ -120,6 +120,44 @@ export function validateComposition({ slug, projectRoot = PROJECT_ROOT }) {
     }
     const beatIndex = getAttr(tag, "data-beat-index");
     if (beatIndex !== String(index)) errors.push(`scene clip ${index + 1} has data-beat-index "${beatIndex}", expected "${index}"`);
+    if (/\bfx-flash\b/.test(getAttr(tag, "class") || "")) {
+      errors.push(`scene clip ${index + 1} has fx-flash on the scene wrapper; effects must use child overlays`);
+    }
+  });
+
+  // 3b. Every scene must keep the layered stage hooks and actor data attributes.
+  const sceneBlocks = [];
+  const sceneBlockRe = /<section\b[^>]*\bdata-role="scene"[^>]*>([\s\S]*?)<\/section>/g;
+  let sceneBlockMatch;
+  while ((sceneBlockMatch = sceneBlockRe.exec(html))) sceneBlocks.push(sceneBlockMatch[1]);
+  const requiredSceneHooks = [
+    'class="scene-stage"',
+    'class="layer-bg"',
+    'class="layer-mid"',
+    'class="layer-ground"',
+    'class="layer-actor"',
+    'class="actor-shadow"',
+    'class="actor-body"',
+    'class="actor-leg actor-leg-l"',
+    'class="actor-leg actor-leg-r"',
+    'class="actor-torso"',
+    'class="actor-arm actor-arm-l"',
+    'class="actor-arm actor-arm-r"',
+    'class="actor-head"',
+    'class="actor-face"',
+    'class="layer-badge"',
+    'class="layer-fx"',
+    'class="fx-speedlines"',
+    'class="fx-particles',
+    'class="fx-vignette-overlay"',
+    'class="fx-flash-overlay"',
+  ];
+  sceneBlocks.forEach((block, index) => {
+    for (const hook of requiredSceneHooks) {
+      if (!block.includes(hook)) errors.push(`scene clip ${index + 1} is missing required layer hook ${hook}`);
+    }
+    if (!/\bdata-action="[^"]+"/.test(block)) errors.push(`scene clip ${index + 1} is missing data-action`);
+    if (!/\bdata-expression="[^"]+"/.test(block)) errors.push(`scene clip ${index + 1} is missing data-expression`);
   });
 
   // 4. Every caption chunk from plan.json must appear verbatim in a caption clip.

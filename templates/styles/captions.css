@@ -62,6 +62,17 @@
   color: var(--accent);
 }
 
+.cap-word.is-active {
+  color: var(--accent);
+  text-shadow: 0 0 26px var(--accent), 0 5px 0 #060914, 0 10px 22px rgba(0, 0, 0, 0.65);
+}
+
+.cap-word.stress.is-active,
+.cap-word.is-highlight.is-active {
+  color: #ffffff;
+  text-shadow: 0 0 30px var(--accent), 0 5px 0 #060914, 0 10px 22px rgba(0, 0, 0, 0.65);
+}
+
 .cap-size-xl .cap-chunk { font-size: 88px; }
 .cap-size-lg .cap-chunk { font-size: 76px; }
 .cap-size-md .cap-chunk { font-size: 64px; }

@@ -28,6 +28,19 @@ const ALLOWED = {
     "outro-freeze",
   ],
   motion_presets: ["dolly-in", "dolly-out", "pan-left", "pan-right", "tilt-up", "tilt-down", "zoom-punch", "handheld-bob", "freeze-tilt"],
+  camera_intensities: ["subtle", "medium", "intense"],
+  action_types: [
+    "walk-bounce",
+    "stomp-heavy",
+    "sprint-lean",
+    "slip-fall",
+    "jump-launch",
+    "idle-bob",
+    "tremble-nervous",
+    "victory-pose",
+    "freeze-shock",
+  ],
+  expressions: ["smile", "smug", "panic", "shock", "focused", "dizzy", "triumph", "deadpan"],
   lighting_grades: ["warm-sun", "cool-desat", "cyan-bounce", "golden-rim", "neon-glow", "warning-red", "spotlight-dark"],
   effect_flags: ["shake", "speedlines", "vignette", "flash", "particles-stars", "particles-bubbles", "particles-dust", "confetti"],
 };
@@ -48,11 +61,24 @@ export function buildResponseJsonSchema() {
         items: {
           type: "object",
           additionalProperties: false,
-          required: ["beat_index", "template_id", "motion_preset", "lighting_grade", "effect_flags", "highlight_word"],
+          required: [
+            "beat_index",
+            "template_id",
+            "motion_preset",
+            "camera_intensity",
+            "action_type",
+            "expression",
+            "lighting_grade",
+            "effect_flags",
+            "highlight_word",
+          ],
           properties: {
             beat_index: { type: "integer" },
             template_id: { type: "string", enum: [...ALLOWED.template_ids] },
             motion_preset: { type: "string", enum: [...ALLOWED.motion_presets] },
+            camera_intensity: { type: "string", enum: [...ALLOWED.camera_intensities] },
+            action_type: { type: "string", enum: [...ALLOWED.action_types] },
+            expression: { type: "string", enum: [...ALLOWED.expressions] },
             lighting_grade: { type: "string", enum: [...ALLOWED.lighting_grades] },
             effect_flags: {
               type: "array",
@@ -78,6 +104,29 @@ const TEMPLATE_GUIDE = [
   "drop-reveal: vertical tilt/launch/drop motion with dust/burst particles.",
   "pattern-interrupt: dim vignette hold, chime/flash beat, contrast bloom.",
   "outro-freeze: freeze-frame tilt, warning vignette, zoom pulse end beat.",
+];
+
+const ACTION_GUIDE = [
+  "walk-bounce: confident or casual walking with an alternating leg/arm swing and bouncy body.",
+  "stomp-heavy: heavy slow step, slam down, and body squash impact.",
+  "sprint-lean: fast running with a forward-leaning torso and pumping arms.",
+  "slip-fall: slipping, legs kicking up, arms flailing, and falling backward.",
+  "jump-launch: squash, then a big upward jump or launch with a stretched body.",
+  "idle-bob: standing still with gentle breathing and a slow head tilt.",
+  "tremble-nervous: nervous shaking and small rapid trembles.",
+  "victory-pose: triumphant raised arms, hands on hips, and a proud pulse.",
+  "freeze-shock: sudden rigid shock snap with a wide-eyed frozen pose.",
+];
+
+const EXPRESSION_GUIDE = [
+  "smile: happy ordinary smile.",
+  "smug: confident smirk.",
+  "panic: worried wide eyes and open mouth.",
+  "shock: huge wide eyes and big open mouth.",
+  "focused: narrowed determined eyes and firm mouth.",
+  "dizzy: swirl or crossed eyes and wobbly mouth.",
+  "triumph: joyful closed-eye celebration.",
+  "deadpan: flat unimpressed eyes and straight mouth.",
 ];
 
 export function buildRequestPayload(alignedPlan) {
@@ -112,16 +161,24 @@ export function buildPrompt(payload) {
     "HARD RULES:",
     `1. "slug" must be exactly ${JSON.stringify(payload.slug)}.`,
     `2. "beats" must contain exactly ${payload.beats.length} objects, in order, with beat_index 0 through ${payload.beats.length - 1}.`,
-    "3. global_palette, template_id, motion_preset, lighting_grade and each effect flag MUST be copied from the ALLOWED VALUES below.",
-    "4. effect_flags is an array of 0 to 4 unique allowed flags. Pick effects that support the shot direction and mood.",
-    "5. highlight_word MUST be copied EXACTLY from that beat's caption_chunks words (same case and punctuation), preferably an uppercase stressed word. An uppercase run inside a mixed word is also valid (for example WHOSE from Wait—WHOSE). Never invent, translate, merge, or reword a caption word.",
-    "6. badge_text is optional: a short UI label of at most 18 characters (for example \"3.2★\" or \"VIP\"), with no <, >, tabs or newlines. Use null when no badge is useful.",
-    "7. If interrupt is \"pattern\", strongly prefer template_id \"pattern-interrupt\". If interrupt is \"outro\", strongly prefer \"outro-freeze\".",
-    "8. Prefer motion_preset values that fit the chosen template and shot_direction. Vary templates across beats; avoid repeating the same template more than twice in a row.",
-    "9. Never change caption wording, caption grouping, beat count, beat_index values, or shot_direction.",
+    "3. Read each beat's shot_direction carefully. Base every choice on the camera movement, body action, speed, impact and emotion words in that shot_direction. global_palette, template_id, motion_preset, camera_intensity, action_type, expression, lighting_grade and each effect flag MUST be copied from the ALLOWED VALUES below.",
+    "4. camera_intensity MUST reflect how strong or fast the camera move is: subtle for gentle or slow moves, medium for normal moves, intense for fast, steep, whip, snap or crash moves.",
+    "5. action_type MUST be the closest match for what the avatar's body does in the shot_direction. expression MUST be the closest match for the avatar's face or mood in the shot_direction. Always choose the nearest allowed value; never invent a new value.",
+    "6. effect_flags is an array of 0 to 4 unique allowed flags. Pick effects that support the shot direction and mood.",
+    "7. highlight_word MUST be copied EXACTLY from that beat's caption_chunks words (same case and punctuation), preferably an uppercase stressed word. An uppercase run inside a mixed word is also valid (for example WHOSE from Wait—WHOSE). Never invent, translate, merge, or reword a caption word.",
+    "8. badge_text is optional: a short UI label of at most 18 characters (for example \"3.2★\" or \"VIP\"), with no <, >, tabs or newlines. Use null when no badge is useful.",
+    "9. If interrupt is \"pattern\", strongly prefer template_id \"pattern-interrupt\". If interrupt is \"outro\", strongly prefer \"outro-freeze\".",
+    "10. Prefer motion_preset values that fit the chosen template and shot_direction. Vary templates across beats; avoid repeating the same template more than twice in a row.",
+    "11. Never change caption wording, caption grouping, beat count, beat_index values, or shot_direction.",
     "",
     "TEMPLATE GUIDE:",
     ...TEMPLATE_GUIDE.map((line) => `- ${line}`),
+    "",
+    "ACTION TYPE GUIDE:",
+    ...ACTION_GUIDE.map((line) => `- ${line}`),
+    "",
+    "EXPRESSION GUIDE:",
+    ...EXPRESSION_GUIDE.map((line) => `- ${line}`),
     "",
     "REQUIRED JSON SHAPE:",
     "{",
@@ -132,6 +189,9 @@ export function buildPrompt(payload) {
     '      "beat_index": 0,',
     '      "template_id": "one allowed template",',
     '      "motion_preset": "one allowed motion preset",',
+    '      "camera_intensity": "one allowed camera intensity",',
+    '      "action_type": "one allowed action type",',
+    '      "expression": "one allowed expression",',
     '      "lighting_grade": "one allowed lighting grade",',
     '      "effect_flags": ["allowed flag"],',
     '      "highlight_word": "EXACT_WORD_FROM_CAPTION",',
@@ -198,7 +258,11 @@ export async function callGeminiJson({
     systemInstruction: {
       parts: [
         {
-          text: "You are a strict JSON API. Return only one JSON object that follows the requested schema and uses only allowed enum values.",
+          text:
+            "You are a strict JSON API and art director for stylized 2D motion-graphics Shorts. " +
+            "Read every beat's [shot direction] carefully: its camera movement, body action, speed, impact and emotion. " +
+            "Pick the closest allowed action_type, camera_intensity, and expression for that beat, plus the template, motion preset, lighting grade and effects. " +
+            "Return only one JSON object that follows the requested schema and uses only allowed enum values.",
         },
       ],
     },

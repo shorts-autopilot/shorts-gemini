@@ -35,6 +35,9 @@
           "beat_index",
           "template_id",
           "motion_preset",
+          "camera_intensity",
+          "action_type",
+          "expression",
           "lighting_grade",
           "effect_flags",
           "highlight_word"
@@ -70,6 +73,37 @@
               "zoom-punch",
               "handheld-bob",
               "freeze-tilt"
+            ]
+          },
+          "camera_intensity": {
+            "type": "string",
+            "enum": ["subtle", "medium", "intense"]
+          },
+          "action_type": {
+            "type": "string",
+            "enum": [
+              "walk-bounce",
+              "stomp-heavy",
+              "sprint-lean",
+              "slip-fall",
+              "jump-launch",
+              "idle-bob",
+              "tremble-nervous",
+              "victory-pose",
+              "freeze-shock"
+            ]
+          },
+          "expression": {
+            "type": "string",
+            "enum": [
+              "smile",
+              "smug",
+              "panic",
+              "shock",
+              "focused",
+              "dizzy",
+              "triumph",
+              "deadpan"
             ]
           },
           "lighting_grade": {
