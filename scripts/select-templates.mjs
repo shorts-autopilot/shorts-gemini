@@ -32,6 +32,43 @@ const ALLOWED = {
   effect_flags: ["shake", "speedlines", "vignette", "flash", "particles-stars", "particles-bubbles", "particles-dust", "confetti"],
 };
 
+/** JSON Schema sent as responseJsonSchema so Gemini must answer with this exact shape. */
+export function buildResponseJsonSchema() {
+  return {
+    type: "object",
+    additionalProperties: false,
+    required: ["slug", "global_palette", "beats"],
+    properties: {
+      slug: { type: "string" },
+      global_palette: { type: "string", enum: [...ALLOWED.global_palettes] },
+      beats: {
+        type: "array",
+        minItems: 1,
+        maxItems: 40,
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["beat_index", "template_id", "motion_preset", "lighting_grade", "effect_flags", "highlight_word"],
+          properties: {
+            beat_index: { type: "integer" },
+            template_id: { type: "string", enum: [...ALLOWED.template_ids] },
+            motion_preset: { type: "string", enum: [...ALLOWED.motion_presets] },
+            lighting_grade: { type: "string", enum: [...ALLOWED.lighting_grades] },
+            effect_flags: {
+              type: "array",
+              uniqueItems: true,
+              maxItems: 4,
+              items: { type: "string", enum: [...ALLOWED.effect_flags] },
+            },
+            highlight_word: { type: "string" },
+            badge_text: { type: ["string", "null"] },
+          },
+        },
+      },
+    },
+  };
+}
+
 const TEMPLATE_GUIDE = [
   "hero-dolly: eye-level glide/dolly with a floating UI badge/counter.",
   "whip-action: fast whip-pan/impact shake with speed-lines and flash.",
@@ -111,6 +148,10 @@ export function buildPrompt(payload) {
   ].join("\n");
 }
 
+export function geminiFinishReason(responseJson) {
+  return responseJson?.candidates?.[0]?.finishReason || null;
+}
+
 export function extractGeminiText(responseJson) {
   const candidate = responseJson?.candidates?.[0];
   if (!candidate) {
@@ -148,6 +189,7 @@ export async function callGeminiJson({
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   retryDelaysMs = RETRY_DELAYS_MS,
   log = (message) => console.error(message),
+  interpret = parseJsonOnly,
 }) {
   if (!apiKey) throw new Error("GEMINI_API_KEY is not set");
   if (typeof fetchImpl !== "function") throw new Error("fetch is not available in this Node.js runtime");
@@ -163,15 +205,26 @@ export async function callGeminiJson({
     contents: [{ role: "user", parts: [{ text: prompt }] }],
     generationConfig: {
       responseMimeType: "application/json",
+      responseJsonSchema: buildResponseJsonSchema(),
       temperature: 0.35,
       topP: 0.9,
-      maxOutputTokens: 4096,
+      maxOutputTokens: 8192,
+      // Keep hidden thinking from using up the output budget and cutting the JSON short.
+      thinkingConfig: { thinkingBudget: 0 },
     },
   };
   const maxRetries = retryDelaysMs.length;
   let lastError = null;
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const retry = async (message) => {
+      if (attempt >= maxRetries) return false;
+      const delay = retryDelaysMs[attempt];
+      log(`select-templates: ${message}, retry ${attempt + 1}/${maxRetries} in ${delay / 1000}s`);
+      await sleep(delay);
+      return true;
+    };
+
     let response;
     try {
       response = await fetchImpl(url, {
@@ -181,12 +234,7 @@ export async function callGeminiJson({
       });
     } catch (error) {
       lastError = new Error(`Gemini request failed: ${error.message}`);
-      if (attempt < maxRetries) {
-        const delay = retryDelaysMs[attempt];
-        log(`select-templates: network error, retry ${attempt + 1}/${maxRetries} in ${delay / 1000}s`);
-        await sleep(delay);
-        continue;
-      }
+      if (await retry("network error")) continue;
       throw lastError;
     }
 
@@ -195,23 +243,46 @@ export async function callGeminiJson({
       try {
         data = await response.json();
       } catch (error) {
-        throw new Error(`Gemini returned an unreadable HTTP response: ${error.message}`);
+        lastError = new Error(`Gemini returned an unreadable HTTP response: ${error.message}`);
+        if (await retry("unreadable response")) continue;
+        throw lastError;
       }
-      return { text: extractGeminiText(data), attempts: attempt + 1 };
+      const finishReason = geminiFinishReason(data);
+      let text;
+      try {
+        text = extractGeminiText(data);
+      } catch (error) {
+        lastError = error;
+        if (await retry(`empty response (finishReason: ${finishReason ?? "unknown"})`)) continue;
+        throw lastError;
+      }
+      try {
+        const value = await interpret(text);
+        return { value, text, finishReason, attempts: attempt + 1 };
+      } catch (error) {
+        // Broken or truncated JSON and schema failures are retried like a bad HTTP answer.
+        const reason = finishReason ? ` (finishReason: ${finishReason})` : "";
+        lastError = new Error(`${error.message}${reason}`);
+        if (await retry(lastError.message)) continue;
+        throw lastError;
+      }
     }
 
     const errorText = await response.text().catch(() => "");
     const detail = errorText.replace(/\s+/g, " ").slice(0, 400);
     lastError = new Error(`Gemini HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
-    const retryable = response.status === 429 || response.status >= 500;
-    if (!retryable) throw lastError;
 
-    if (attempt < maxRetries) {
-      const delay = retryDelaysMs[attempt];
-      log(`select-templates: HTTP ${response.status}, retry ${attempt + 1}/${maxRetries} in ${delay / 1000}s`);
-      await sleep(delay);
+    // Some models cannot turn thinking off. Drop the hint once and retry the same attempt.
+    if (response.status === 400 && /thinking/i.test(detail) && body.generationConfig.thinkingConfig) {
+      delete body.generationConfig.thinkingConfig;
+      log("select-templates: model rejected thinkingConfig; retrying without it");
+      attempt -= 1;
       continue;
     }
+
+    const retryable = response.status === 429 || response.status >= 500;
+    if (!retryable) throw lastError;
+    if (await retry(`HTTP ${response.status}`)) continue;
   }
   throw lastError || new Error("Gemini request failed");
 }
@@ -351,9 +422,13 @@ if (invokedDirectly) {
 
     try {
       console.error(`select-templates: one request for ${slug} using ${model} (${alignedPlan.beats.length} beats)`);
-      const { text, attempts } = await callGeminiJson({ prompt, apiKey, model });
-      const rawSelection = parseJsonOnly(text);
-      const { selection, warnings } = validateSelection(rawSelection, alignedPlan);
+      const { value, attempts } = await callGeminiJson({
+        prompt,
+        apiKey,
+        model,
+        interpret: (text) => validateSelection(parseJsonOnly(text), alignedPlan),
+      });
+      const { selection, warnings } = value;
       for (const warning of warnings) console.error(`select-templates: WARNING: ${warning}`);
       const outPath = path.join(buildDir, "selection.json");
       fs.writeFileSync(outPath, JSON.stringify(selection, null, 2) + "\n", "utf8");
