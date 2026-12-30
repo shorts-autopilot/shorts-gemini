@@ -45,56 +45,6 @@ const ALLOWED = {
   effect_flags: ["shake", "speedlines", "vignette", "flash", "particles-stars", "particles-bubbles", "particles-dust", "confetti"],
 };
 
-/** JSON Schema sent as responseJsonSchema so Gemini must answer with this exact shape. */
-export function buildResponseJsonSchema() {
-  return {
-    type: "object",
-    additionalProperties: false,
-    required: ["slug", "global_palette", "beats"],
-    properties: {
-      slug: { type: "string" },
-      global_palette: { type: "string", enum: [...ALLOWED.global_palettes] },
-      beats: {
-        type: "array",
-        minItems: 1,
-        maxItems: 40,
-        items: {
-          type: "object",
-          additionalProperties: false,
-          required: [
-            "beat_index",
-            "template_id",
-            "motion_preset",
-            "camera_intensity",
-            "action_type",
-            "expression",
-            "lighting_grade",
-            "effect_flags",
-            "highlight_word",
-          ],
-          properties: {
-            beat_index: { type: "integer" },
-            template_id: { type: "string", enum: [...ALLOWED.template_ids] },
-            motion_preset: { type: "string", enum: [...ALLOWED.motion_presets] },
-            camera_intensity: { type: "string", enum: [...ALLOWED.camera_intensities] },
-            action_type: { type: "string", enum: [...ALLOWED.action_types] },
-            expression: { type: "string", enum: [...ALLOWED.expressions] },
-            lighting_grade: { type: "string", enum: [...ALLOWED.lighting_grades] },
-            effect_flags: {
-              type: "array",
-              uniqueItems: true,
-              maxItems: 4,
-              items: { type: "string", enum: [...ALLOWED.effect_flags] },
-            },
-            highlight_word: { type: "string" },
-            badge_text: { type: ["string", "null"] },
-          },
-        },
-      },
-    },
-  };
-}
-
 const TEMPLATE_GUIDE = [
   "hero-dolly: eye-level glide/dolly with a floating UI badge/counter.",
   "whip-action: fast whip-pan/impact shake with speed-lines and flash.",
@@ -230,15 +180,114 @@ export function extractGeminiText(responseJson) {
   return text;
 }
 
-export function parseJsonOnly(text) {
-  let cleaned = String(text).trim();
-  const fence = cleaned.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  if (fence) cleaned = fence[1].trim();
-  try {
-    return JSON.parse(cleaned);
-  } catch (error) {
-    throw new Error(`Gemini response was not valid JSON: ${error.message}`);
+function stripTrailingCommas(json) {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < json.length; i += 1) {
+    const ch = json[i];
+    if (inString) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ",") {
+      let next = i + 1;
+      while (next < json.length && /\s/.test(json[next])) next += 1;
+      if (json[next] === "}" || json[next] === "]") continue;
+    }
+    out += ch;
   }
+  return out;
+}
+
+function balancedObjectAt(text, start) {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+export function parseJsonOnly(text) {
+  const cleaned = String(text).replace(/^\uFEFF/, "").trim();
+  const fence = cleaned.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  const unwrapped = fence ? fence[1].trim() : cleaned;
+  let firstError = null;
+  const tryParse = (candidate) => {
+    if (typeof candidate !== "string" || !candidate.trim()) return undefined;
+    for (const variant of [candidate, stripTrailingCommas(candidate)]) {
+      try {
+        return JSON.parse(variant);
+      } catch (error) {
+        if (!firstError) firstError = error;
+      }
+    }
+    return undefined;
+  };
+  const direct = tryParse(unwrapped);
+  if (direct !== undefined) return direct;
+  // JSON mode may still wrap the object in prose. Try each balanced object in order.
+  for (let start = unwrapped.indexOf("{"); start !== -1; start = unwrapped.indexOf("{", start + 1)) {
+    const balanced = balancedObjectAt(unwrapped, start);
+    if (!balanced) continue;
+    const parsed = tryParse(balanced);
+    if (parsed !== undefined) return parsed;
+  }
+  throw new Error(`Gemini response was not valid JSON: ${firstError ? firstError.message : "no JSON object found"}`);
+}
+
+export const MAX_REPAIR_ANSWER_CHARS = 8000;
+export const MAX_REPAIR_ERROR_CHARS = 1500;
+
+/** Add the rejection reason and previous answer so Gemini can correct its own JSON on the next try. */
+export function buildRepairPrompt(prompt, previousText, errorMessage) {
+  const answer = String(previousText ?? "").trim();
+  const clippedAnswer =
+    answer.length > MAX_REPAIR_ANSWER_CHARS
+      ? `${answer.slice(0, MAX_REPAIR_ANSWER_CHARS)}\n...[answer cut here]`
+      : answer;
+  const clippedError = String(errorMessage ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_REPAIR_ERROR_CHARS);
+  const lines = [
+    prompt,
+    "",
+    "REPAIR REQUIRED:",
+    `Your previous answer was rejected: ${clippedError || "unknown validation error"}`,
+  ];
+  if (clippedAnswer) {
+    lines.push("", "YOUR PREVIOUS ANSWER (may be cut):", clippedAnswer);
+  }
+  lines.push(
+    "",
+    "Return the COMPLETE corrected JSON object for the whole story.",
+    "Keep every correct field, fix every listed problem, and copy values only from ALLOWED VALUES.",
+    "Return JSON only: no markdown, no code fences, no notes."
+  );
+  return lines.join("\n");
 }
 
 export async function callGeminiJson({
@@ -254,6 +303,8 @@ export async function callGeminiJson({
   if (!apiKey) throw new Error("GEMINI_API_KEY is not set");
   if (typeof fetchImpl !== "function") throw new Error("fetch is not available in this Node.js runtime");
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const basePrompt = prompt;
+  let activePrompt = prompt;
   const body = {
     systemInstruction: {
       parts: [
@@ -262,14 +313,16 @@ export async function callGeminiJson({
             "You are a strict JSON API and art director for stylized 2D motion-graphics Shorts. " +
             "Read every beat's [shot direction] carefully: its camera movement, body action, speed, impact and emotion. " +
             "Pick the closest allowed action_type, camera_intensity, and expression for that beat, plus the template, motion preset, lighting grade and effects. " +
-            "Return only one JSON object that follows the requested schema and uses only allowed enum values.",
+            "Return only one JSON object that follows the requested JSON shape and uses only allowed enum values.",
         },
       ],
     },
-    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    contents: [{ role: "user", parts: [{ text: activePrompt }] }],
     generationConfig: {
       responseMimeType: "application/json",
-      responseJsonSchema: buildResponseJsonSchema(),
+      // Do NOT add responseJsonSchema here. Gemini rejects large enum schemas with HTTP 400
+      // "schema produces a constraint that has too many states for serving". The prompt lists
+      // the exact JSON shape and allowed values, and Ajv validates the answer locally.
       temperature: 0.35,
       topP: 0.9,
       maxOutputTokens: 8192,
@@ -324,9 +377,13 @@ export async function callGeminiJson({
         const value = await interpret(text);
         return { value, text, finishReason, attempts: attempt + 1 };
       } catch (error) {
-        // Broken or truncated JSON and schema failures are retried like a bad HTTP answer.
+        // Broken, truncated, or invalid answers are retried with the rejection reason so Gemini can fix them.
         const reason = finishReason ? ` (finishReason: ${finishReason})` : "";
         lastError = new Error(`${error.message}${reason}`);
+        if (attempt < maxRetries) {
+          activePrompt = buildRepairPrompt(basePrompt, text, lastError.message);
+          body.contents[0].parts[0].text = activePrompt;
+        }
         if (await retry(lastError.message)) continue;
         throw lastError;
       }
@@ -384,16 +441,32 @@ function upperRunsIn(text) {
   return runs;
 }
 
+const MAX_REPORTED_VALIDATION_ERRORS = 12;
+
+function describeValidationError(err) {
+  const params = err.params || {};
+  const notes = [];
+  if (Array.isArray(params.allowedValues)) notes.push(`allowed: ${params.allowedValues.join(", ")}`);
+  if (params.additionalProperty) notes.push(`remove property: ${params.additionalProperty}`);
+  if (params.missingProperty) notes.push(`add missing property: ${params.missingProperty}`);
+  if (typeof params.limit === "number") notes.push(`limit: ${params.limit}`);
+  if (typeof params.type === "string") notes.push(`expected type: ${params.type}`);
+  const suffix = notes.length ? ` [${notes.join("; ")}]` : "";
+  return `${err.instancePath || "/"} ${err.message}${suffix}`;
+}
+
 export function validateSelection(rawSelection, alignedPlan, schemaPath) {
   const resolvedSchemaPath = schemaPath || path.join(PROJECT_ROOT, "schemas", "gemini-selection.schema.json");
   const schema = JSON.parse(fs.readFileSync(resolvedSchemaPath, "utf8"));
   const ajv = new Ajv({ allErrors: true, strict: true });
   const validate = ajv.compile(schema);
   if (!validate(rawSelection)) {
-    const details = (validate.errors || [])
-      .map((err) => `${err.instancePath || "/"} ${err.message}`)
-      .join("; ");
-    throw new Error(`Gemini selection failed schema validation: ${details}`);
+    const errors = validate.errors || [];
+    const details = errors.slice(0, MAX_REPORTED_VALIDATION_ERRORS).map(describeValidationError).join("; ");
+    const extra = errors.length > MAX_REPORTED_VALIDATION_ERRORS
+      ? `; ...and ${errors.length - MAX_REPORTED_VALIDATION_ERRORS} more`
+      : "";
+    throw new Error(`Gemini selection failed schema validation: ${details}${extra}`);
   }
 
   const selection = JSON.parse(JSON.stringify(rawSelection));
