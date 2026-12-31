@@ -103,7 +103,15 @@
 
   function buildCharacterRig(options) {
     const opts = options || {};
-    const palette = getPalette(opts.palette);
+    const basePalette = getPalette(opts.palette);
+    const palette = Object.assign({}, basePalette, {
+      shirt: opts.shirtColor !== undefined ? opts.shirtColor : basePalette.shirt,
+      pants: opts.pantsColor !== undefined ? opts.pantsColor : basePalette.pants,
+      hair: opts.hairColor !== undefined ? opts.hairColor : basePalette.hair,
+      skin: opts.skinColor !== undefined ? opts.skinColor : basePalette.skin,
+      shoe: opts.shoeColor !== undefined ? opts.shoeColor : basePalette.shoe,
+      accent: opts.accentColor !== undefined ? opts.accentColor : basePalette.accent,
+    });
     const mSkin = lambert(palette.skin);
     const mShirt = lambert(palette.shirt);
     const mPants = lambert(palette.pants);
@@ -230,6 +238,9 @@
       faceMaterial: faceMaterial,
       palette: palette,
       paletteName: opts.palette || DEFAULT_PALETTE,
+      role: opts.role || "hero",
+      currentExpression: opts.expression || "smile",
+      activeAction: "idle-bob",
       baseHand: { y: -1.02, z: 0.16 },
       prop: null,
       boots: [],
@@ -241,10 +252,39 @@
       rig.faceMaterial.needsUpdate = true;
     };
     rig.setExpression = function (expression) {
-      rig.setFaceTexture(window.ToyboxTextures.makeFaceTexture(expression));
+      const next = expression || "smile";
+      if (rig.currentExpression === next && rig.faceMaterial.map) return;
+      rig.currentExpression = next;
+      rig.setFaceTexture(window.ToyboxTextures.makeFaceTexture(next));
     };
 
     return rig;
+  }
+
+  /* ---------- Multi-character role rigs ---------- */
+
+  const ROLE_LOOKS = {
+    rival: { shirt: 0xe0522d, pants: 0x23252f, hair: 0x241a1a, skin: 0xf0ad84, accent: 0xffb300, shoe: 0x2c2c36 },
+    "npc-1": { shirt: 0x1f9e9e, pants: 0x8a9099, hair: 0x3b2a20, skin: 0xf2b48c, accent: 0x4dd6e8, shoe: 0xe8f4f4 },
+    "npc-2": { shirt: 0x8a4fd0, pants: 0x6b4423, hair: 0xf0c94a, skin: 0xf6c09a, accent: 0xffd23f, shoe: 0xfff0c2 },
+  };
+
+  function createCharacterRig(options) {
+    const opts = options || {};
+    const role = opts.role || "hero";
+    const look = ROLE_LOOKS[role] || {};
+    return buildCharacterRig({
+      palette: opts.palette,
+      expression: opts.expression,
+      faceTexture: opts.faceTexture,
+      role: role,
+      shirtColor: opts.shirtColor !== undefined ? opts.shirtColor : look.shirt,
+      pantsColor: opts.pantsColor !== undefined ? opts.pantsColor : look.pants,
+      hairColor: opts.hairColor !== undefined ? opts.hairColor : look.hair,
+      skinColor: opts.skinColor !== undefined ? opts.skinColor : look.skin,
+      accentColor: opts.accentColor !== undefined ? opts.accentColor : look.accent,
+      shoeColor: opts.shoeColor !== undefined ? opts.shoeColor : look.shoe,
+    });
   }
 
   /* ---------- Prop builders ---------- */
@@ -695,12 +735,143 @@
     setShadowForHeight(rig, 0.04 + breath * 0.05);
   }
 
+  /* ---------- NPC mode staging ----------
+     npcRigs is an object keyed by role: { rival, "npc-1", "npc-2" }.
+     It hides every secondary rig and moves the hero only as each mode requires. */
+  function applyNpcMode(npcRigs, npcMode, localTime, beatDuration, heroRig) {
+    if (!npcRigs) return;
+    const t = Math.max(0, Number(localTime) || 0);
+    const dur = Math.max(0.1, Number(beatDuration) || 0.1);
+    const mode = npcMode || "none";
+    const rival = npcRigs.rival || null;
+    const npc1 = npcRigs["npc-1"] || null;
+    const npc2 = npcRigs["npc-2"] || null;
+
+    [rival, npc1, npc2].forEach(function (rig) {
+      if (!rig) return;
+      rig.root.visible = false;
+      rig.root.position.set(0, 0, 0);
+      rig.root.rotation.set(0, 0, 0);
+    });
+    if (heroRig) {
+      heroRig.root.position.set(0, 0, 0);
+      heroRig.root.rotation.set(0, 0, 0);
+    }
+    if (mode === "none") return;
+
+    if (mode === "rival-slip") {
+      if (rival) {
+        rival.root.visible = true;
+        rival.root.position.set(1.35, 0, -0.3);
+        rival.root.rotation.y = -0.28;
+        rival.setExpression("panic");
+        applyActorAction(rival, "slip-fall", t, dur);
+      }
+      if (heroRig) {
+        heroRig.root.position.set(-0.9, 0, 0);
+        heroRig.root.rotation.y = 0.12;
+      }
+      return;
+    }
+
+    if (mode === "bystanders-clap") {
+      const clap = Math.abs(Math.sin(t * 9));
+      const cast = [
+        { rig: npc1, x: -2.1, z: 0.4, ry: 0.72, expr: "smile", phase: 0 },
+        { rig: npc2, x: 2.1, z: 0.4, ry: -0.72, expr: "triumph", phase: 0.18 },
+      ];
+      cast.forEach(function (item) {
+        const rig = item.rig;
+        if (!rig) return;
+        rig.root.visible = true;
+        rig.root.position.set(item.x, 0, item.z);
+        rig.root.rotation.y = item.ry;
+        rig.setExpression(item.expr);
+        applyActorAction(rig, "idle-bob", t + item.phase, dur);
+        const beat = Math.abs(Math.sin(t * 9 + item.phase * 2));
+        const armZ = 2.12 + 0.62 * beat;
+        rig.leftArmPivot.rotation.z = -armZ;
+        rig.rightArmPivot.rotation.z = armZ;
+        rig.leftArmPivot.rotation.x = -0.28;
+        rig.rightArmPivot.rotation.x = -0.28;
+        rig.body.position.y = 0.05 + 0.06 * clap;
+        rig.torsoPivot.rotation.x = 0.04 * beat;
+      });
+      return;
+    }
+
+    if (mode === "cashier-shock") {
+      if (npc1) {
+        npc1.root.visible = true;
+        npc1.root.position.set(0, 0, -1.2);
+        npc1.setExpression("shock");
+        applyActorAction(npc1, "idle-bob", t, dur);
+        const flinch = Math.exp(-t * 2.6);
+        const shake = Math.sin(t * 24) * 0.05;
+        npc1.body.rotation.x = -0.32 * (0.55 + 0.45 * flinch) + shake * 0.4;
+        npc1.body.position.z = -0.12 - 0.28 * flinch;
+        npc1.body.position.y = 0.05 + 0.03 * flinch;
+        // Raised shoulders: lift the torso pivot and pull the arms up and out.
+        npc1.torsoPivot.position.y = 1.12 + 0.12 + 0.04 * Math.sin(t * 9);
+        npc1.leftArmPivot.rotation.z = -(0.62 + 0.18 * flinch);
+        npc1.rightArmPivot.rotation.z = 0.62 + 0.18 * flinch;
+        npc1.leftArmPivot.rotation.x = -0.6;
+        npc1.rightArmPivot.rotation.x = -0.6;
+        npc1.headPivot.rotation.x = -0.1 + shake;
+      }
+      if (heroRig) {
+        heroRig.root.position.set(-0.85, 0, 0);
+        heroRig.root.rotation.y = 0.08;
+      }
+      return;
+    }
+
+    if (mode === "friend-panic") {
+      if (npc1) {
+        npc1.root.visible = true;
+        npc1.root.position.set(1.4, 0, 0.2);
+        npc1.root.rotation.y = -0.12;
+        npc1.setExpression("panic");
+        applyActorAction(npc1, "tremble-nervous", t, dur);
+        const paddle = Math.sin(t * 15);
+        const paddle2 = Math.sin(t * 13 + 1.1);
+        npc1.leftArmPivot.rotation.x = -0.75 + paddle * 0.75;
+        npc1.rightArmPivot.rotation.x = -0.75 + paddle2 * 0.75;
+        npc1.leftArmPivot.rotation.z = -(0.55 + 0.35 * Math.abs(paddle));
+        npc1.rightArmPivot.rotation.z = 0.55 + 0.35 * Math.abs(paddle2);
+        npc1.headPivot.rotation.z = Math.sin(t * 15 + 0.4) * 0.1;
+        npc1.body.position.y = 0.04 + Math.abs(Math.sin(t * 9)) * 0.07;
+      }
+      if (heroRig) {
+        heroRig.root.position.set(-0.35, 0, 0);
+        heroRig.root.rotation.y = 0.06;
+      }
+      return;
+    }
+
+    if (mode === "duo-side-by-side") {
+      if (heroRig) heroRig.root.position.set(-0.9, 0, 0);
+      if (npc1) {
+        npc1.root.visible = true;
+        npc1.root.position.set(0.9, 0, 0.05);
+        npc1.root.rotation.y = 0;
+        npc1.setExpression("smile");
+        const action = heroRig && heroRig.activeAction ? heroRig.activeAction : "idle-bob";
+        applyActorAction(npc1, action, t + 0.35, dur);
+      }
+      return;
+    }
+  }
+
   window.ToyboxCharacters = {
     PALETTES: PALETTES,
+    ROLE_LOOKS: ROLE_LOOKS,
     getPalette: getPalette,
     buildCharacterRig: buildCharacterRig,
+    createCharacterRig: createCharacterRig,
     attachProp: attachProp,
     applyActorAction: applyActorAction,
+    applyNpcMode: applyNpcMode,
     resetPose: resetPose,
   };
 })();

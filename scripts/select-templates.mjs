@@ -66,6 +66,33 @@ const ALLOWED = {
     "ice-cream-tower",
     "receipt",
   ],
+  npc_modes: ["none", "rival-slip", "bystanders-clap", "cashier-shock", "friend-panic", "duo-side-by-side"],
+  framing_styles: [
+    "center",
+    "rule-of-thirds-left",
+    "rule-of-thirds-right",
+    "foreground-peek",
+    "over-shoulder-depth",
+    "low-wide-env",
+  ],
+  lighting_moods: [
+    "bright-day",
+    "golden-hour",
+    "cool-shadow",
+    "dramatic-spotlight",
+    "neon-cyan",
+    "warning-red",
+    "cozy-warm",
+  ],
+  foreground_props: [
+    "none",
+    "doorframe",
+    "bushes",
+    "lamp-post",
+    "bookshelf-edge",
+    "counter-edge",
+    "bench-corner",
+  ],
 };
 
 const TEMPLATE_GUIDE = [
@@ -147,6 +174,44 @@ const PROP_GUIDE = [
   "receipt: a long paper receipt held in the hero's hand.",
 ];
 
+const NPC_MODE_GUIDE = [
+  "none: solo hero beat with no secondary characters.",
+  "rival-slip: a red-jacket rival slips and falls beside the hero (use for a rival, bully, competitor or prank victim).",
+  "bystanders-clap: two bystanders stand left and right and clap for the hero (use for a crowd, audience, onlookers or cheering people).",
+  "cashier-shock: a cashier behind the counter flinches in shock (use for a cashier, clerk, shop worker or checkout reaction).",
+  "friend-panic: a friend beside the hero paddles their arms in panic (use for a friend, sidekick or helper who panics).",
+  "duo-side-by-side: hero and a friend stand side by side facing the camera (use when two characters appear together as a pair).",
+];
+
+const FRAMING_STYLE_GUIDE = [
+  "center: straight-on centered hero framing.",
+  "rule-of-thirds-left: hero sits on the left third of the frame with open space on the right.",
+  "rule-of-thirds-right: hero sits on the right third of the frame with open space on the left.",
+  "foreground-peek: camera pulls back and sideways behind a foreground prop for a peeking frame.",
+  "over-shoulder-depth: camera rises and angles diagonally past a shoulder or NPC into the scene.",
+  "low-wide-env: low camera with a wider lens that shows more of the 3D set.",
+];
+
+const LIGHTING_MOOD_GUIDE = [
+  "bright-day: sunny blue sky, bright white daylight and soft shadows.",
+  "golden-hour: warm orange sunset sky with golden key light and long warm shadows.",
+  "cool-shadow: cool blue-grey overcast light with soft bluish shadows.",
+  "dramatic-spotlight: near-black stage with a hard white spotlight from above and a gold rim.",
+  "neon-cyan: dark night stage with cyan key light and pink neon rim.",
+  "warning-red: dark red emergency light with a hot red key and amber rim.",
+  "cozy-warm: dim warm indoor light with soft cream highlights.",
+];
+
+const FOREGROUND_PROP_GUIDE = [
+  "none: no foreground frame prop.",
+  "doorframe: dark wooden doorframe beam at the far left edge.",
+  "bushes: dark low-poly bushes in the lower-left and lower-right corners.",
+  "lamp-post: slim lamp post with a faint glowing bulb at the far right edge.",
+  "bookshelf-edge: dark bookshelf edge with colored book spines at the far left edge.",
+  "counter-edge: dark angled counter corner along the bottom-left foreground.",
+  "bench-corner: wooden bench corner in the bottom-right foreground.",
+];
+
 export function buildRequestPayload(alignedPlan) {
   // Only these fields are sent to Gemini: slug, beat_index, shot_direction, interrupt, caption_chunks.
   return {
@@ -179,7 +244,7 @@ export function buildPrompt(payload) {
     "HARD RULES:",
     `1. "slug" must be exactly ${JSON.stringify(payload.slug)}.`,
     `2. "beats" must contain exactly ${payload.beats.length} objects, in order, with beat_index 0 through ${payload.beats.length - 1}.`,
-    "3. Read each beat's shot_direction carefully. Base every choice on the place, camera movement, camera angle, body action, speed, impact, objects and emotion words in that shot_direction. global_palette, template_id, motion_preset, camera_intensity, action_type, expression, lighting_grade, set_theme, camera_angle, camera_move, prop_id and each effect flag MUST be copied from the ALLOWED VALUES below.",
+    "3. Read each beat's shot_direction carefully. Base every choice on the place, camera movement, camera angle, body action, speed, impact, objects and emotion words in that shot_direction. global_palette, template_id, motion_preset, camera_intensity, action_type, expression, lighting_grade, set_theme, camera_angle, camera_move, prop_id, npc_mode, framing_style, lighting_mood, foreground_prop and each effect flag MUST be copied from the ALLOWED VALUES below.",
     "4. camera_intensity MUST reflect how strong or fast the camera move is: subtle for gentle or slow moves, medium for normal moves, intense for fast, steep, whip, snap or crash moves.",
     "5. action_type MUST be the closest match for what the avatar's body does in the shot_direction. expression MUST be the closest match for the avatar's face or mood in the shot_direction. Always choose the nearest allowed value; never invent a new value.",
     "6. set_theme MUST be the closest 3D stage for the place where the beat happens. If no place is clear, keep the same set_theme as the previous beat or choose plaza-day for a new story.",
@@ -188,10 +253,14 @@ export function buildPrompt(payload) {
     "9. prop_id MUST be the closest story object that appears or is clearly implied in the shot_direction (for example broom, taco, banana peel, shopping cart, red button, blue button, giant boots, ice-cream tower, receipt). Use \"none\" when no listed prop fits. Never invent a new prop.",
     "10. effect_flags is an array of 0 to 4 unique allowed flags. Pick effects that support the shot direction and mood.",
     "11. highlight_word MUST be copied EXACTLY from that beat's caption_chunks words (same case and punctuation), preferably an uppercase stressed word. An uppercase run inside a mixed word is also valid (for example WHOSE from Wait—WHOSE). Never invent, translate, merge, or reword a caption word.",
-    "12. badge_text is optional: a short UI label of at most 18 characters (for example \"3.2★\" or \"VIP\"), with no <, >, tabs or newlines. Use null when no badge is useful.",
+    "12. badge_text is optional: only a short story-world stat of at most 12 characters (for example \"3.2★\", \"5.0★\", \"120 dB\", \"VIP\" or \"1.2★\"), with no <, >, tabs or newlines. Do NOT use camera or HUD labels such as \"CLOSE-UP\", \"ORBIT 360°\" or \"FREEZE FRAME\"; the build hides those. Use null when no story stat applies.",
     "13. If interrupt is \"pattern\", strongly prefer template_id \"pattern-interrupt\". If interrupt is \"outro\", strongly prefer \"outro-freeze\".",
     "14. Prefer motion_preset values that fit the chosen template and shot_direction. Vary templates across beats; avoid repeating the same template more than twice in a row.",
     "15. Never change caption wording, caption grouping, beat count, beat_index values, or shot_direction.",
+    "16. npc_mode: when shot_direction mentions a rival, friend, cashier, bystander, crowd, audience, onlooker, clerk, sidekick or another character, set npc_mode to the matching option instead of \"none\": rival fall/trip/prank -> \"rival-slip\"; crowd/audience/onlookers cheering or clapping -> \"bystanders-clap\"; cashier/checkout/clerk -> \"cashier-shock\"; panicking friend/helper -> \"friend-panic\"; hero and friend together as a pair -> \"duo-side-by-side\". Keep \"none\" only for a solo hero beat.",
+    "17. framing_style: stagger framing across beats. NEVER repeat the exact same set_theme + camera_angle + framing_style on consecutive beats when the shot direction implies a new location, reaction or angle. Use rule-of-thirds-left or rule-of-thirds-right for off-center shots, foreground-peek when a foreground object frames the view, over-shoulder-depth for a three-quarter or reaction view over a shoulder or NPC, low-wide-env for wide establishing or landscape shots, and center only for straight-on hero shots.",
+    "18. lighting_mood: when shot_direction mentions a dramatic reveal, warning, alarm, danger, interrupt, night, neon, sunset, golden light, cozy indoor warmth or a sudden mood change, switch lighting_mood to fit it (\"dramatic-spotlight\", \"warning-red\", \"neon-cyan\", \"golden-hour\", \"cozy-warm\", \"cool-shadow\"). Do not keep the same lighting_mood on a beat that describes a strong lighting change.",
+    "19. foreground_prop: choose a foreground prop only when shot_direction implies a doorway, bushes, lamp post, bookshelf, counter, bench or foreground frame object, or when framing_style is \"foreground-peek\". Otherwise use \"none\".",
     "",
     "TEMPLATE GUIDE:",
     ...TEMPLATE_GUIDE.map((line) => `- ${line}`),
@@ -214,6 +283,18 @@ export function buildPrompt(payload) {
     "PROP GUIDE (3D story prop):",
     ...PROP_GUIDE.map((line) => `- ${line}`),
     "",
+    "NPC MODE GUIDE (3D secondary characters):",
+    ...NPC_MODE_GUIDE.map((line) => `- ${line}`),
+    "",
+    "FRAMING STYLE GUIDE (3D hero placement):",
+    ...FRAMING_STYLE_GUIDE.map((line) => `- ${line}`),
+    "",
+    "LIGHTING MOOD GUIDE (real 3D lights, fog and sky):",
+    ...LIGHTING_MOOD_GUIDE.map((line) => `- ${line}`),
+    "",
+    "FOREGROUND PROP GUIDE (3D lens-edge framing):",
+    ...FOREGROUND_PROP_GUIDE.map((line) => `- ${line}`),
+    "",
     "REQUIRED JSON SHAPE:",
     "{",
     '  "slug": "story-slug",',
@@ -231,6 +312,10 @@ export function buildPrompt(payload) {
     '      "camera_angle": "one allowed camera angle",',
     '      "camera_move": "one allowed camera move",',
     '      "prop_id": "one allowed prop id",',
+    '      "npc_mode": "one allowed npc mode",',
+    '      "framing_style": "one allowed framing style",',
+    '      "lighting_mood": "one allowed lighting mood",',
+    '      "foreground_prop": "one allowed foreground prop",',
     '      "effect_flags": ["allowed flag"],',
     '      "highlight_word": "EXACT_WORD_FROM_CAPTION",',
     '      "badge_text": "optional short badge or null"',
@@ -400,7 +485,8 @@ export async function callGeminiJson({
           text:
             "You are a strict JSON API and art director for stylized 3D toybox motion-graphics Shorts. " +
             "Read every beat's [shot direction] carefully: its place, camera movement and angle, body action, speed, impact, objects and emotion. " +
-            "Pick the closest allowed set_theme, camera_angle, camera_move, prop_id, action_type, camera_intensity, and expression for that beat, plus the template, motion preset, lighting grade and effects. " +
+            "Pick the closest allowed set_theme, camera_angle, camera_move, prop_id, npc_mode, framing_style, lighting_mood, foreground_prop, action_type, camera_intensity, and expression for that beat, plus the template, motion preset, lighting grade and effects. " +
+            "Use npc_mode for any rival, friend, cashier, bystander or pair in the shot, vary set_theme + camera_angle + framing_style across consecutive beats, switch lighting_mood for dramatic reveals, warnings or interrupts, and add a foreground_prop only when the shot calls for lens-edge depth. " +
             "Return only one JSON object that follows the requested JSON shape and uses only allowed enum values.",
         },
       ],

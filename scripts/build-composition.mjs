@@ -117,6 +117,40 @@ export const ALLOWED_PROP_IDS = [
   "ice-cream-tower",
   "receipt",
 ];
+export const ALLOWED_NPC_MODES = [
+  "none",
+  "rival-slip",
+  "bystanders-clap",
+  "cashier-shock",
+  "friend-panic",
+  "duo-side-by-side",
+];
+export const ALLOWED_FRAMING_STYLES = [
+  "center",
+  "rule-of-thirds-left",
+  "rule-of-thirds-right",
+  "foreground-peek",
+  "over-shoulder-depth",
+  "low-wide-env",
+];
+export const ALLOWED_LIGHTING_MOODS = [
+  "bright-day",
+  "golden-hour",
+  "cool-shadow",
+  "dramatic-spotlight",
+  "neon-cyan",
+  "warning-red",
+  "cozy-warm",
+];
+export const ALLOWED_FOREGROUND_PROPS = [
+  "none",
+  "doorframe",
+  "bushes",
+  "lamp-post",
+  "bookshelf-edge",
+  "counter-edge",
+  "bench-corner",
+];
 
 const TOYBOX_JS_FILES = ["textures.js", "character-rig.js", "environments.js", "engine.js"];
 const THREE_MODULE_PATH = path.join(SCRIPT_DIR, "..", "node_modules", "three", "build", "three.module.js");
@@ -187,16 +221,6 @@ export const TEMPLATE_SIGNATURE_EFFECTS = {
   "outro-freeze": ["vignette", "shake"],
 };
 
-const TEMPLATE_DEFAULT_BADGES = {
-  "hero-dolly": "★ 5.0 LIVE",
-  "whip-action": "WHIP CUT",
-  "snap-closeup": "CLOSE-UP",
-  "orbit-high": "ORBIT 360°",
-  "side-track": "TRACKING",
-  "drop-reveal": "DROP!",
-  "pattern-interrupt": "WAIT…",
-  "outro-freeze": "FREEZE FRAME",
-};
 
 function round3(value) {
   return Math.round((Number(value) + Number.EPSILON) * 1000) / 1000;
@@ -312,13 +336,25 @@ function sizeClassFor(text) {
   return "cap-size-xs";
 }
 
-function buildBadgeHtml(badgeText, templateId) {
-  const meter =
-    templateId === "hero-dolly" ? '<span class="badge-meter"><i class="badge-meter-fill"></i></span>' : "";
-  return (
-    `<div class="ui-badge"><span class="badge-dot"></span>` +
-    `<span class="badge-label">${escapeHtml(badgeText)}</span>${meter}</div>`
-  );
+/* Only a short story-world stat becomes a corner badge. App-style HUD labels such as
+   "CLOSE-UP", "ORBIT 360°" or "FREEZE FRAME" are hidden. */
+const STORY_STAT_BADGE_RE = /^(?:VIP|(?:[★$€£#]\s?)?\d+(?:[.,]\d+)?\s?(?:★|%|‰|dB|x|×|kg|g|mg|ml|l|L|km|cm|mm|m|s|sec|min|h|hr|°C|°F|°|K|k|M|B)?(?:\s(?:dB|x|×|kg|g|mg|ml|km|cm|mm|s|sec|min|hr|VIP))?)$/;
+
+export function isStoryStatBadge(text) {
+  const value = String(text ?? "").trim();
+  if (!value || value.length > 12) return false;
+  return STORY_STAT_BADGE_RE.test(value);
+}
+
+function buildBadgeHtml(badgeText) {
+  if (!badgeText) return "";
+  // Draw the star as a CSS shape so the stat badge never depends on a fallback font glyph.
+  const star = '<span class="badge-star" aria-hidden="true"></span>';
+  const inner = String(badgeText)
+    .split("★")
+    .map((part) => escapeHtml(part))
+    .join(star);
+  return `<div class="ui-badge"><span class="badge-label">${inner}</span></div>`;
 }
 
 function buildSpeedlines(seedKey) {
@@ -506,6 +542,16 @@ export function validateInputs(alignedPlan, selection, audioMeta, slug) {
     if (!ALLOWED_CAMERA_ANGLES.includes(selBeat.camera_angle)) throw new Error(`invalid camera_angle: ${selBeat.camera_angle}`);
     if (!ALLOWED_CAMERA_MOVES.includes(selBeat.camera_move)) throw new Error(`invalid camera_move: ${selBeat.camera_move}`);
     if (!ALLOWED_PROP_IDS.includes(selBeat.prop_id)) throw new Error(`invalid prop_id: ${selBeat.prop_id}`);
+    if (!ALLOWED_NPC_MODES.includes(selBeat.npc_mode)) throw new Error(`invalid npc_mode: ${selBeat.npc_mode}`);
+    if (!ALLOWED_FRAMING_STYLES.includes(selBeat.framing_style)) {
+      throw new Error(`invalid framing_style: ${selBeat.framing_style}`);
+    }
+    if (!ALLOWED_LIGHTING_MOODS.includes(selBeat.lighting_mood)) {
+      throw new Error(`invalid lighting_mood: ${selBeat.lighting_mood}`);
+    }
+    if (!ALLOWED_FOREGROUND_PROPS.includes(selBeat.foreground_prop)) {
+      throw new Error(`invalid foreground_prop: ${selBeat.foreground_prop}`);
+    }
     const metaBeat = metaByIndex.get(i);
     if (!metaBeat) throw new Error(`audio-meta is missing beat_index ${i}`);
     if (Math.abs(Number(metaBeat.start_sec) - Number(beat.start_sec)) > 0.001 || Math.abs(Number(metaBeat.end_sec) - Number(beat.end_sec)) > 0.001) {
@@ -571,7 +617,8 @@ export function buildComposition({ slug, projectRoot = PROJECT_ROOT }) {
     const selectedEffects = [...selBeat.effect_flags];
     const effectiveEffects = [...new Set([...selectedEffects, ...TEMPLATE_SIGNATURE_EFFECTS[templateId]])];
     const hasParticles = effectiveEffects.some((flag) => PARTICLE_FLAGS.includes(flag));
-    const badgeText = String(selBeat.badge_text ?? "").trim() || TEMPLATE_DEFAULT_BADGES[templateId] || "SHORT";
+    const badgeCandidate = String(selBeat.badge_text ?? "").trim();
+    const badgeText = isStoryStatBadge(badgeCandidate) ? badgeCandidate : "";
     const seedKey = `${slug}|${beatIndex}|${templateId}|${selBeat.motion_preset}`;
     // Keep the scene wrapper free of effect classes. Grade lighting is a pseudo-element
     // and flash, vignette, speed-lines and particles live in dedicated child overlays.
@@ -603,7 +650,7 @@ export function buildComposition({ slug, projectRoot = PROJECT_ROOT }) {
       SCENE_CLASSES: sceneClasses,
       LIGHTING_GRADE: selBeat.lighting_grade,
       BADGE_TEXT: escapeHtml(badgeText),
-      BADGE_HTML: buildBadgeHtml(badgeText, templateId),
+      BADGE_HTML: buildBadgeHtml(badgeText),
       ACTION_TYPE: selBeat.action_type,
       EXPRESSION: selBeat.expression,
       PARTICLE_GROUPS: particlesHtml,
@@ -655,6 +702,10 @@ export function buildComposition({ slug, projectRoot = PROJECT_ROOT }) {
       action_type: selBeat.action_type,
       expression: selBeat.expression,
       prop_id: selBeat.prop_id,
+      npc_mode: selBeat.npc_mode,
+      framing_style: selBeat.framing_style,
+      lighting_mood: selBeat.lighting_mood,
+      foreground_prop: selBeat.foreground_prop,
       lighting_grade: selBeat.lighting_grade,
       effect_flags: effectiveEffects,
     });

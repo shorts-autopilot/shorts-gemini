@@ -647,58 +647,53 @@ body {
   will-change: transform, opacity;
 }
 
+/* Corner pills are hidden by default. Only a short story-world stat gets a badge,
+   and it stays as light text with no bulky border or box. */
+.layer-badge:empty {
+  display: none;
+}
+
 .ui-badge {
   display: inline-flex;
   align-items: center;
-  gap: 14px;
   max-width: 420px;
-  padding: 14px 24px 14px 20px;
-  border-radius: 999px;
-  background: rgba(7, 10, 24, 0.9);
-  border: 3px solid rgba(255, 255, 255, 0.28);
-  box-shadow: 0 10px 0 rgba(0, 0, 0, 0.24), 0 18px 38px rgba(0, 0, 0, 0.36);
-  box-sizing: border-box;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
-.badge-dot {
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.12);
+.badge-dot,
+.badge-meter {
+  display: none;
 }
 
 .badge-label {
   color: #ffffff;
-  font-size: 30px;
+  font-size: 34px;
   font-weight: 900;
   line-height: 1.05;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  -webkit-text-stroke: 3px rgba(10, 12, 18, 0.95);
+  paint-order: stroke fill;
+  text-shadow: 0 5px 14px rgba(0, 0, 0, 0.7);
 }
 
-.badge-meter {
-  display: none;
-  width: 96px;
-  height: 12px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.18);
-  overflow: hidden;
+/* CSS star for stat badges such as 3.2★ or 5.0★ (no font fallback needed). */
+.badge-star {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-left: 0.08em;
+  background: #ffe14d;
+  clip-path: polygon(50% 0%, 61% 34%, 97% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 3% 35%, 39% 34%);
+  filter: drop-shadow(0 0 1.5px rgba(10, 12, 18, 0.95)) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
+  vertical-align: -0.04em;
 }
-
-.badge-meter-fill {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 6px;
-  background: var(--accent);
-  transform-origin: 0 50%;
-}
-
-.template-hero-dolly .badge-meter { display: block; }
 
 /* ---------- Dedicated effect overlays (never on the main scene wrapper) ---------- */
 
@@ -801,32 +796,6 @@ body {
 .particle.kind-confetti:nth-child(3n) { background: #ffffff; }
 
 /* ---------- Template accent elements inside the fx layer ---------- */
-
-.focus-ring {
-  position: absolute;
-  left: 150px;
-  top: 570px;
-  width: 780px;
-  height: 780px;
-  border-radius: 50%;
-  border: 10px solid rgba(255, 255, 255, 0.82);
-  border-left-color: var(--accent);
-  border-right-color: rgba(255, 255, 255, 0.22);
-  box-sizing: border-box;
-  z-index: 1;
-  pointer-events: none;
-}
-
-.focus-ring-b {
-  left: 98px;
-  top: 518px;
-  width: 884px;
-  height: 884px;
-  border-width: 6px;
-  border-style: dashed;
-  border-color: var(--accent);
-  opacity: 0.75;
-}
 
 .chime {
   position: absolute;

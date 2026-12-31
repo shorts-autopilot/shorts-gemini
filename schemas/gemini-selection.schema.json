@@ -43,6 +43,10 @@
           "camera_angle",
           "camera_move",
           "prop_id",
+          "npc_mode",
+          "framing_style",
+          "lighting_mood",
+          "foreground_prop",
           "effect_flags",
           "highlight_word"
         ],
@@ -173,6 +177,52 @@
               "giant-boots",
               "ice-cream-tower",
               "receipt"
+            ]
+          },
+          "npc_mode": {
+            "type": "string",
+            "enum": [
+              "none",
+              "rival-slip",
+              "bystanders-clap",
+              "cashier-shock",
+              "friend-panic",
+              "duo-side-by-side"
+            ]
+          },
+          "framing_style": {
+            "type": "string",
+            "enum": [
+              "center",
+              "rule-of-thirds-left",
+              "rule-of-thirds-right",
+              "foreground-peek",
+              "over-shoulder-depth",
+              "low-wide-env"
+            ]
+          },
+          "lighting_mood": {
+            "type": "string",
+            "enum": [
+              "bright-day",
+              "golden-hour",
+              "cool-shadow",
+              "dramatic-spotlight",
+              "neon-cyan",
+              "warning-red",
+              "cozy-warm"
+            ]
+          },
+          "foreground_prop": {
+            "type": "string",
+            "enum": [
+              "none",
+              "doorframe",
+              "bushes",
+              "lamp-post",
+              "bookshelf-edge",
+              "counter-edge",
+              "bench-corner"
             ]
           },
           "effect_flags": {

@@ -30,6 +30,63 @@
     "dutch-tilt": { pos: [0.8, 2.7, 9.2], target: [0, 2.05, 0], fov: 48, roll: 0.22, orbitScale: 1, panScale: 1 },
   };
 
+  const LIGHTING_MOODS = {
+    "bright-day": {
+      sky: 0x87ceeb, fog: 0xcdeeff, fogNear: 14, fogFar: 42,
+      hemiSky: 0xffffff, hemiGround: 0x7a9972, hemiIntensity: 0.95,
+      key: 0xfff6e5, keyIntensity: 1.25, keyPos: [5, 10, 7], rim: 0xffffff, rimIntensity: 0.4,
+    },
+    "golden-hour": {
+      sky: 0xf5a66c, fog: 0xf7c59f, fogNear: 12, fogFar: 36,
+      hemiSky: 0xffe4c4, hemiGround: 0x6b4f3d, hemiIntensity: 0.75,
+      key: 0xffaa55, keyIntensity: 1.55, keyPos: [6, 7.5, 6], rim: 0xffd9a0, rimIntensity: 0.75,
+    },
+    "cool-shadow": {
+      sky: 0x4e6278, fog: 0x5e738c, fogNear: 10, fogFar: 32,
+      hemiSky: 0xa8c0d8, hemiGround: 0x2c3540, hemiIntensity: 0.65,
+      key: 0xc9def5, keyIntensity: 1.0, keyPos: [4, 9, 6], rim: 0x7ec8ff, rimIntensity: 0.6,
+    },
+    "dramatic-spotlight": {
+      sky: 0x161826, fog: 0x161826, fogNear: 8, fogFar: 24,
+      hemiSky: 0x303850, hemiGround: 0x101018, hemiIntensity: 0.3,
+      key: 0xffffff, keyIntensity: 2.1, keyPos: [1.2, 12, 2.2], rim: 0xffe066, rimIntensity: 0.9,
+    },
+    "neon-cyan": {
+      sky: 0x0f1f2e, fog: 0x102a3d, fogNear: 10, fogFar: 30,
+      hemiSky: 0x5eead4, hemiGround: 0x1e293b, hemiIntensity: 0.6,
+      key: 0x67e8f9, keyIntensity: 1.4, keyPos: [4, 8.5, 6], rim: 0xf472b6, rimIntensity: 0.8,
+    },
+    "warning-red": {
+      sky: 0x2a0f12, fog: 0x3b1216, fogNear: 8, fogFar: 25,
+      hemiSky: 0xff9999, hemiGround: 0x2b0a0d, hemiIntensity: 0.45,
+      key: 0xff4d4d, keyIntensity: 1.7, keyPos: [3, 10, 5], rim: 0xffaa00, rimIntensity: 0.7,
+    },
+    "cozy-warm": {
+      sky: 0x3d2c22, fog: 0x4a3529, fogNear: 10, fogFar: 28,
+      hemiSky: 0xffdfb8, hemiGround: 0x3b281e, hemiIntensity: 0.7,
+      key: 0xffcc88, keyIntensity: 1.35, keyPos: [-4, 8, 6], rim: 0xffeed6, rimIntensity: 0.5,
+    },
+  };
+  const FRAMING_STYLES = [
+    "center",
+    "rule-of-thirds-left",
+    "rule-of-thirds-right",
+    "foreground-peek",
+    "over-shoulder-depth",
+    "low-wide-env",
+  ];
+  const NPC_MODES = ["none", "rival-slip", "bystanders-clap", "cashier-shock", "friend-panic", "duo-side-by-side"];
+  const FOREGROUND_PROPS = [
+    "none",
+    "doorframe",
+    "bushes",
+    "lamp-post",
+    "bookshelf-edge",
+    "counter-edge",
+    "bench-corner",
+  ];
+  const skyTextureCache = {};
+
   const state = {
     initialized: false,
     renderer: null,
@@ -43,6 +100,8 @@
     activeIndex: -1,
     activeStage: null,
     activeEnv: null,
+    lights: null,
+    fgProps: {},
     last: null,
   };
 
@@ -195,6 +254,161 @@
     }
   }
 
+  /* ---------- Lighting moods (real Three.js lights, fog and sky) ---------- */
+
+  function moodSkyTexture(mood) {
+    if (skyTextureCache[mood]) return skyTextureCache[mood];
+    const spec = LIGHTING_MOODS[mood] || LIGHTING_MOODS["bright-day"];
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 512;
+    const ctx = canvas.getContext("2d");
+    const top = new THREE.Color(spec.sky);
+    const mid = new THREE.Color(spec.sky).lerp(new THREE.Color(spec.fog), 0.55);
+    const bottom = new THREE.Color(spec.fog).lerp(new THREE.Color(0xffffff), mood === "bright-day" ? 0.18 : 0.06);
+    const grad = ctx.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0, "#" + top.getHexString());
+    grad.addColorStop(0.62, "#" + mid.getHexString());
+    grad.addColorStop(1, "#" + bottom.getHexString());
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 512);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.needsUpdate = true;
+    skyTextureCache[mood] = texture;
+    return texture;
+  }
+
+  /* Apply one lighting mood preset to the shared stage lights, fog and sky gradient.
+     Pure assignment: every seek with the same beat mood draws the same lighting. */
+  function applyLightingMood(scene, lights, mood) {
+    const key = LIGHTING_MOODS[mood] ? mood : "bright-day";
+    const spec = LIGHTING_MOODS[key];
+    if (!scene || !lights) return key;
+    scene.background = moodSkyTexture(key);
+    if (!scene.fog || !(scene.fog instanceof THREE.Fog)) {
+      scene.fog = new THREE.Fog(spec.fog, spec.fogNear, spec.fogFar);
+    }
+    scene.fog.color.setHex(spec.fog);
+    scene.fog.near = spec.fogNear;
+    scene.fog.far = spec.fogFar;
+    if (lights.hemi) {
+      lights.hemi.color.setHex(spec.hemiSky);
+      lights.hemi.groundColor.setHex(spec.hemiGround);
+      lights.hemi.intensity = spec.hemiIntensity;
+    }
+    if (lights.key) {
+      lights.key.color.setHex(spec.key);
+      lights.key.intensity = spec.keyIntensity;
+      const kp = spec.keyPos || [5, 10, 7];
+      lights.key.position.set(kp[0], kp[1], kp[2]);
+    }
+    if (lights.rim) {
+      lights.rim.color.setHex(spec.rim);
+      lights.rim.intensity = spec.rimIntensity;
+    }
+    return key;
+  }
+
+  /* ---------- Camera framing styles ---------- */
+
+  /* Shift the solved camera and look target so the hero sits off-center,
+     peeks past a foreground prop, shoots over a shoulder or shows more set. */
+  function applyFramingStyle(cameraPos, lookTarget, framingStyle) {
+    const style = FRAMING_STYLES.indexOf(framingStyle) !== -1 ? framingStyle : "center";
+    const result = { rollAdd: 0, fovAdd: 0 };
+    if (style === "rule-of-thirds-left") {
+      lookTarget.x += 0.75;
+    } else if (style === "rule-of-thirds-right") {
+      lookTarget.x -= 0.75;
+    } else if (style === "foreground-peek") {
+      cameraPos.z += 0.95;
+      cameraPos.x += 0.5;
+      cameraPos.y += 0.12;
+      lookTarget.x += 0.18;
+      result.rollAdd = 0.04;
+    } else if (style === "over-shoulder-depth") {
+      cameraPos.y += 0.5;
+      cameraPos.x += 0.85;
+      lookTarget.x -= 0.3;
+      lookTarget.y += 0.08;
+    } else if (style === "low-wide-env") {
+      cameraPos.y -= 0.9;
+      result.fovAdd = 10;
+    }
+    return result;
+  }
+
+  /* ---------- Foreground lens-edge framing props ---------- */
+
+  function fgMesh(parent, geometry, material, x, y, z, rx, ry, rz) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x || 0, y || 0, z || 0);
+    if (rx) mesh.rotation.x = rx;
+    if (ry) mesh.rotation.y = ry;
+    if (rz) mesh.rotation.z = rz;
+    parent.add(mesh);
+    return mesh;
+  }
+
+  /* Build one dark lens-edge silhouette in camera space. Props sit just in front of
+     the lens (z = -1.2) at the left or right edge, below the face and caption zones. */
+  function createForegroundProp(propType) {
+    const group = new THREE.Group();
+    group.name = "fg-" + (propType || "none");
+    const type = FOREGROUND_PROPS.indexOf(propType) !== -1 ? propType : "none";
+    if (type === "none") {
+      group.visible = false;
+      return group;
+    }
+    const z = -1.2;
+    const wood = new THREE.MeshLambertMaterial({ color: 0x2a1a12 });
+    const woodEdge = new THREE.MeshBasicMaterial({ color: 0x120b08 });
+    const woodLight = new THREE.MeshLambertMaterial({ color: 0x3f2a1c });
+    const leafDark = new THREE.MeshLambertMaterial({ color: 0x14351f });
+    const leafMid = new THREE.MeshLambertMaterial({ color: 0x1c4428 });
+    const metal = new THREE.MeshLambertMaterial({ color: 0x1a1e26 });
+    const counter = new THREE.MeshLambertMaterial({ color: 0x2a2f3a });
+    const counterEdge = new THREE.MeshLambertMaterial({ color: 0x3a4250 });
+
+    if (type === "doorframe") {
+      fgMesh(group, new THREE.BoxGeometry(0.085, 1.44, 0.12), wood, -0.266, 0, z);
+      fgMesh(group, new THREE.BoxGeometry(0.016, 1.44, 0.13), woodEdge, -0.228, 0, z);
+      fgMesh(group, new THREE.BoxGeometry(0.36, 0.09, 0.12), wood, -0.12, 0.512, z);
+      fgMesh(group, new THREE.BoxGeometry(0.36, 0.016, 0.13), woodEdge, -0.12, 0.47, z);
+    } else if (type === "bushes") {
+      fgMesh(group, new THREE.SphereGeometry(0.072, 7, 5), leafDark, -0.266, -0.452, z);
+      fgMesh(group, new THREE.SphereGeometry(0.046, 6, 4), leafMid, -0.208, -0.474, z + 0.02);
+      fgMesh(group, new THREE.SphereGeometry(0.076, 7, 5), leafMid, 0.266, -0.456, z);
+      fgMesh(group, new THREE.SphereGeometry(0.05, 6, 4), leafDark, 0.202, -0.476, z + 0.02);
+    } else if (type === "lamp-post") {
+      fgMesh(group, new THREE.CylinderGeometry(0.012, 0.016, 1.32, 8), metal, 0.268, -0.02, z);
+      fgMesh(group, new THREE.BoxGeometry(0.055, 0.05, 0.055), metal, 0.268, -0.5, z);
+      fgMesh(group, new THREE.BoxGeometry(0.085, 0.014, 0.014), metal, 0.232, 0.512, z);
+      fgMesh(group, new THREE.SphereGeometry(0.032, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe9a8 }), 0.2, 0.492, z);
+      fgMesh(group, new THREE.SphereGeometry(0.062, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.22, depthWrite: false }), 0.2, 0.492, z);
+    } else if (type === "bookshelf-edge") {
+      fgMesh(group, new THREE.BoxGeometry(0.055, 1.38, 0.14), wood, -0.268, 0, z);
+      fgMesh(group, new THREE.BoxGeometry(0.1, 0.02, 0.145), woodEdge, -0.242, 0.2, z);
+      fgMesh(group, new THREE.BoxGeometry(0.1, 0.02, 0.145), woodEdge, -0.242, -0.18, z);
+      const spines = [0x6a3030, 0x6b5424, 0x2c4468, 0x36552f, 0x543a66];
+      for (let i = 0; i < spines.length; i += 1) {
+        const h = 0.1 + (i % 3) * 0.024;
+        fgMesh(group, new THREE.BoxGeometry(0.022, h, 0.07), new THREE.MeshLambertMaterial({ color: spines[i] }), -0.226, 0.26 - i * 0.115, z + 0.055);
+      }
+    } else if (type === "counter-edge") {
+      fgMesh(group, new THREE.BoxGeometry(0.36, 0.11, 0.18), counter, -0.14, -0.455, z + 0.05, 0, -0.32, 0);
+      fgMesh(group, new THREE.BoxGeometry(0.37, 0.025, 0.19), counterEdge, -0.14, -0.398, z + 0.05, 0, -0.32, 0);
+      fgMesh(group, new THREE.BoxGeometry(0.06, 0.2, 0.06), woodEdge, -0.28, -0.5, z);
+    } else if (type === "bench-corner") {
+      fgMesh(group, new THREE.BoxGeometry(0.34, 0.055, 0.16), woodLight, 0.17, -0.452, z + 0.05, 0, 0.36, 0);
+      fgMesh(group, new THREE.BoxGeometry(0.34, 0.014, 0.17), woodEdge, 0.17, -0.422, z + 0.05, 0, 0.36, 0);
+      fgMesh(group, new THREE.BoxGeometry(0.05, 0.22, 0.05), wood, 0.31, -0.5, z + 0.02, 0, 0.36, 0);
+      fgMesh(group, new THREE.BoxGeometry(0.05, 0.16, 0.13), wood, 0.325, -0.34, z + 0.02, 0, 0.36, 0);
+    }
+    return group;
+  }
+
   /* ---------- Camera solver ---------- */
 
   function computeCamera(beat, localTime, progress, globalTime) {
@@ -257,6 +471,11 @@
       target.x += dx * 0.72;
     }
 
+    // Framing style offsets the solved target and camera before breathing and shake.
+    const framing = applyFramingStyle(pos, target, beat.framing_style);
+    roll += framing.rollAdd || 0;
+    fov += framing.fovAdd || 0;
+
     // Slow shared camera breathing gives every setup a little life.
     pos.x += Math.sin(globalTime * 0.9 + 0.3) * 0.03;
     pos.y += Math.sin(globalTime * 1.3 + 0.5) * 0.035;
@@ -300,6 +519,35 @@
     const camera = new THREE.PerspectiveCamera(46, WIDTH / HEIGHT, 0.1, 180);
     camera.position.set(0, 2.35, 9.6);
     camera.lookAt(0, 2.05, 0);
+    scene.add(camera);
+
+    // Shared stage lights, re-tuned per beat by applyLightingMood.
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x7a9972, 0.95);
+    hemiLight.name = "mood-hemi";
+    scene.add(hemiLight);
+    const keyLight = new THREE.DirectionalLight(0xfff6e5, 1.25);
+    keyLight.name = "mood-key";
+    keyLight.position.set(5, 10, 7);
+    keyLight.target.position.set(0, 2.0, 0);
+    scene.add(keyLight.target);
+    scene.add(keyLight);
+    const rimLight = new THREE.DirectionalLight(0xffffff, 0.4);
+    rimLight.name = "mood-rim";
+    rimLight.position.set(-4.5, 6.5, -6.5);
+    rimLight.target.position.set(0, 2.0, 0);
+    scene.add(rimLight.target);
+    scene.add(rimLight);
+    const lights = { hemi: hemiLight, key: keyLight, rim: rimLight };
+    scene.fog = new THREE.Fog(0xcdeeff, 14, 42);
+
+    // Foreground lens-edge props live in camera space and are toggled per beat.
+    const fgProps = {};
+    FOREGROUND_PROPS.forEach(function (type) {
+      const prop = createForegroundProp(type);
+      prop.visible = false;
+      camera.add(prop);
+      fgProps[type] = prop;
+    });
 
     const paletteName = config.palette && window.ToyboxCharacters.PALETTES[config.palette]
       ? config.palette
@@ -339,6 +587,17 @@
         faceTexture: window.ToyboxTextures.makeFaceTexture(expression),
       });
       stage.add(rig.root);
+      const npcRigs = {};
+      ["rival", "npc-1", "npc-2"].forEach(function (role) {
+        const npc = window.ToyboxCharacters.createCharacterRig({
+          role: role,
+          palette: paletteName,
+          expression: "smile",
+        });
+        npc.root.visible = false;
+        stage.add(npc.root);
+        npcRigs[role] = npc;
+      });
       window.ToyboxCharacters.attachProp(rig, stage, propId);
       const particles = buildParticleRig(effectFlags, palette);
       stage.add(particles.group);
@@ -357,11 +616,16 @@
         action_type: raw.action_type || "idle-bob",
         expression: expression,
         prop_id: propId,
+        npc_mode: NPC_MODES.indexOf(raw.npc_mode) !== -1 ? raw.npc_mode : "none",
+        framing_style: FRAMING_STYLES.indexOf(raw.framing_style) !== -1 ? raw.framing_style : "center",
+        lighting_mood: LIGHTING_MOODS[raw.lighting_mood] ? raw.lighting_mood : "bright-day",
+        foreground_prop: FOREGROUND_PROPS.indexOf(raw.foreground_prop) !== -1 ? raw.foreground_prop : "none",
         lighting_grade: raw.lighting_grade || "warm-sun",
         effect_flags: effectFlags,
         template_id: raw.template_id || "hero-dolly",
         stage: stage,
         rig: rig,
+        npcRigs: npcRigs,
         particles: particles,
         env: env,
       });
@@ -379,6 +643,8 @@
     state.palette = palette;
     state.beats = beats;
     state.environments = environments;
+    state.lights = lights;
+    state.fgProps = fgProps;
     state.activeIndex = -1;
     state.activeStage = null;
     state.activeEnv = null;
@@ -398,6 +664,20 @@
     return beats.length - 1;
   }
 
+  function npcDebug(rig) {
+    if (!rig) return null;
+    return {
+      visible: !!rig.root.visible,
+      x: Number(rig.root.position.x.toFixed(3)),
+      z: Number(rig.root.position.z.toFixed(3)),
+      ry: Number(rig.root.rotation.y.toFixed(3)),
+      armLZ: Number(rig.leftArmPivot.rotation.z.toFixed(3)),
+      armRZ: Number(rig.rightArmPivot.rotation.z.toFixed(3)),
+      bodyRotX: Number(rig.body.rotation.x.toFixed(3)),
+      expression: rig.currentExpression || null,
+    };
+  }
+
   function renderAtTime(globalTimeSec) {
     if (!state.initialized) return null;
     const raw = Number(globalTimeSec);
@@ -412,15 +692,20 @@
       if (state.activeEnv) state.activeEnv.group.visible = false;
       rec.stage.visible = true;
       rec.env.group.visible = true;
-      state.scene.background = rec.env.background;
-      state.scene.fog = rec.env.fog;
+      FOREGROUND_PROPS.forEach(function (type) {
+        const prop = state.fgProps[type];
+        if (prop) prop.visible = type === rec.foreground_prop;
+      });
       state.activeIndex = index;
       state.activeStage = rec.stage;
       state.activeEnv = rec.env;
     }
 
+    applyLightingMood(state.scene, state.lights, rec.lighting_mood);
     updateFloaters(rec.env, t);
     window.ToyboxCharacters.applyActorAction(rec.rig, rec.action_type, localTime, rec.duration);
+    rec.rig.activeAction = rec.action_type;
+    window.ToyboxCharacters.applyNpcMode(rec.npcRigs, rec.npc_mode, localTime, rec.duration, rec.rig);
     updateParticles(rec.particles, localTime, progress);
 
     const cam = computeCamera(rec, localTime, progress, t);
@@ -430,6 +715,12 @@
       camera.fov = cam.fov;
       camera.updateProjectionMatrix();
     }
+    // Keep lens-edge props at the same screen size and edge position at any FOV.
+    const fgScale = Math.tan((camera.fov * Math.PI) / 360) / Math.tan((46 * Math.PI) / 360);
+    FOREGROUND_PROPS.forEach(function (type) {
+      const prop = state.fgProps[type];
+      if (prop) prop.scale.setScalar(fgScale);
+    });
     camera.up.set(0, 1, 0);
     camera.lookAt(cam.target);
     if (cam.roll) camera.rotateZ(cam.roll);
@@ -449,6 +740,10 @@
       actionType: rec.action_type,
       expression: rec.expression,
       propId: rec.prop_id,
+      npcMode: rec.npc_mode,
+      framingStyle: rec.framing_style,
+      lightingMood: rec.lighting_mood,
+      foregroundProp: rec.foreground_prop,
       camera: {
         x: Number(cam.pos.x.toFixed(4)),
         y: Number(cam.pos.y.toFixed(4)),
@@ -467,6 +762,20 @@
         legLX: Number(rig.leftLegPivot.rotation.x.toFixed(4)),
         legRX: Number(rig.rightLegPivot.rotation.x.toFixed(4)),
       },
+      npcs: {
+        rival: npcDebug(rec.npcRigs.rival),
+        npc1: npcDebug(rec.npcRigs["npc-1"]),
+        npc2: npcDebug(rec.npcRigs["npc-2"]),
+      },
+      lighting: {
+        mood: rec.lighting_mood,
+        hemiIntensity: Number(state.lights.hemi.intensity.toFixed(3)),
+        keyIntensity: Number(state.lights.key.intensity.toFixed(3)),
+        rimIntensity: Number(state.lights.rim.intensity.toFixed(3)),
+        fogColor: state.scene.fog ? state.scene.fog.color.getHexString() : null,
+        fogNear: state.scene.fog ? state.scene.fog.near : null,
+        fogFar: state.scene.fog ? state.scene.fog.far : null,
+      },
     };
     return state.last;
   }
@@ -479,6 +788,13 @@
     init: init,
     renderAtTime: renderAtTime,
     getDebugState: getDebugState,
+    applyLightingMood: applyLightingMood,
+    applyFramingStyle: applyFramingStyle,
+    createForegroundProp: createForegroundProp,
+    LIGHTING_MOODS: LIGHTING_MOODS,
+    FRAMING_STYLES: FRAMING_STYLES,
+    NPC_MODES: NPC_MODES,
+    FOREGROUND_PROPS: FOREGROUND_PROPS,
     getBeatCount: function () {
       return state.beats.length;
     },

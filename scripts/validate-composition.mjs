@@ -19,7 +19,16 @@ const REQUIRED_LOCAL_SCRIPTS = [
   "./js/toybox3d/engine.js",
   "./js/timeline-runtime.js",
 ];
-const TOYBOX_BEAT_FIELDS = ["set_theme", "camera_angle", "camera_move", "prop_id"];
+const TOYBOX_BEAT_FIELDS = [
+  "set_theme",
+  "camera_angle",
+  "camera_move",
+  "prop_id",
+  "npc_mode",
+  "framing_style",
+  "lighting_mood",
+  "foreground_prop",
+];
 
 function decodeHtml(text) {
   return String(text)

@@ -39,18 +39,9 @@
   }
 
   function addLights(group, opts) {
-    const hemi = new THREE.HemisphereLight(opts.hemiSky, opts.hemiGround, opts.hemiIntensity);
-    group.add(hemi);
-    const sun = new THREE.DirectionalLight(opts.sunColor, opts.sunIntensity);
-    sun.position.set(opts.sunPos[0], opts.sunPos[1], opts.sunPos[2]);
-    sun.target.position.set(0, 1.6, 0);
-    group.add(sun.target);
-    group.add(sun);
-    const fill = new THREE.DirectionalLight(opts.fillColor || 0xbfd8ff, opts.fillIntensity === undefined ? 0.4 : opts.fillIntensity);
-    fill.position.set(-5, 5, 6);
-    fill.target.position.set(0, 1.5, 0);
-    group.add(fill.target);
-    group.add(fill);
+    // Stage lights are owned by the engine lighting mood presets. Keep the set's
+    // original light recipe as data so set tuning stays documented.
+    group.userData.envLights = opts;
   }
 
   function addGround(group, theme, width, depth, cx, cz, y, repeatX, repeatY, tint) {
@@ -196,6 +187,36 @@
       box(group, c.w * 0.6, 0.55, 0.9, cloud, c.x - c.w * 0.25, c.y + 0.45, c.z);
       addFloater(group, m, c.y, 0.16, 0.35 + i * 0.06, i * 1.7, 0);
     });
+    // Extra depth: street curb, background buildings and more lamp posts and trees.
+    const curb = lambert(0xcfc7b6);
+    box(group, 26, 0.18, 1.4, curb, 0, 0.09, -11.8);
+    box(group, 4.0, 0.18, 28, curb, -11.5, 0.09, -9.0);
+    box(group, 4.0, 0.18, 28, curb, 11.5, 0.09, -9.0);
+    const bldgColors = [0xe8b18a, 0xa7c7e8, 0xf0cf8a, 0xc9a6e0, 0x99d4b0];
+    const bldgSpots = [
+      [-13, 5.2, -19], [-8.6, 7.4, -21], [-4.4, 4.6, -23], [0.2, 6.2, -24],
+      [4.8, 8.0, -22], [9.0, 5.4, -20], [13.4, 6.6, -19],
+    ];
+    const bldgs = [];
+    bldgSpots.forEach(function (s, i) {
+      bldgs.push({ x: s[0], y: s[1] / 2, z: s[2], sx: 3.2, sy: s[1], sz: 3.0, color: bldgColors[i % bldgColors.length] });
+    });
+    addInstances(group, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), bldgs);
+    [
+      [-4.4, 1.8, -21.44], [-4.4, 3.0, -21.44], [0.2, 2.2, -22.44],
+      [0.2, 4.0, -22.44], [4.8, 2.4, -20.44], [4.8, 4.6, -20.44],
+    ].forEach(function (w) {
+      box(group, 0.6, 0.7, 0.08, basic(0xfff3c4), w[0], w[1], w[2]);
+    });
+    [-5.2, 5.4].forEach(function (x, i) {
+      cylinder(group, 0.07, 0.09, 3.2, pole, x, 1.6, -12.6 + i * 0.4, 8);
+      sphere(group, 0.19, lampGlow, x, 3.32, -12.6 + i * 0.4, 10, 8);
+    });
+    [-6.6, 6.8].forEach(function (x, i) {
+      cylinder(group, 0.2, 0.26, 1.8, trunk, x, 0.9, -14.2 - i * 0.4, 10);
+      box(group, 1.9, 1.1, 1.9, leafA, x, 2.4, -14.2 - i * 0.4, 0, 0.5 + i * 0.3, 0);
+      box(group, 1.3, 0.9, 1.3, leafB, x, 3.3, -14.2 - i * 0.4, 0, 0.9 + i * 0.2, 0);
+    });
     addLights(group, {
       hemiSky: 0xdff2ff,
       hemiGround: 0xffd7b0,
@@ -259,6 +280,22 @@
       box(group, 0.32, 0.08, 2.4, strip, i % 2 === 0 ? -0.85 : 0.85, 4.95, -0.8 - i * 2.1);
     }
     box(group, 5.2, 0.12, 11.5, lambert(0xeef3fa), 0, 5.15, -5.2);
+    // Extra depth: floor lane stripes, end-cap shelves, ceiling beams and a checkout sign.
+    const laneStripe = lambert(0xffe066);
+    for (let i = 0; i < 4; i += 1) {
+      box(group, 0.1, 0.02, 7.4, laneStripe, -0.9 + i * 0.6, 0.015, -4.4);
+    }
+    [-2.1, 2.1].forEach(function (x, i) {
+      box(group, 1.8, 1.9, 0.8, shelfDark, x, 0.95, -9.9);
+      box(group, 1.6, 0.1, 0.9, shelfMat, x, 1.92, -9.9);
+      box(group, 0.5, 0.36, 0.45, lambert(i === 0 ? 0xff4d5f : 0xffc93c), x - 0.28, 2.16, -9.9);
+      box(group, 0.5, 0.36, 0.45, lambert(i === 0 ? 0x3d8bff : 0x3ecf7a), x + 0.28, 2.16, -9.9);
+    });
+    for (let i = 0; i < 4; i += 1) {
+      box(group, 5.0, 0.16, 0.22, lambert(0xd7deea), 0, 4.86, -1.8 - i * 2.2);
+    }
+    box(group, 0.3, 0.34, 0.06, basic(0xffe066), 1.52, 1.28, -3.1);
+    addSign(group, "CHECKOUT", "#ffe066", "#14182a", 1.7, 0.42, 1.52, 3.6, -10.72);
     addLights(group, {
       hemiSky: 0xf2f9ff,
       hemiGround: 0xb8c8da,
@@ -326,6 +363,24 @@
     cylinder(group, 0.05, 0.05, 1.4, lambert(0x0c1a34), 0, 5.8, -2.0, 8);
     cylinder(group, 0.14, 0.62, 0.42, lambert(0x25457a), 0, 4.98, -2.0, 16);
     sphere(group, 0.2, basic(0xc8fbff), 0, 4.72, -2.0, 12, 8);
+    // Extra depth: server racks, wall pipes, a side workbench and floor grid strips.
+    const rack = lambert(0x10264c);
+    [-2.6, 2.6].forEach(function (x) {
+      box(group, 1.4, 2.3, 0.8, rack, x, 1.15, -7.9);
+      for (let i = 0; i < 4; i += 1) {
+        box(group, 0.16, 0.08, 0.05, basic(i % 2 === 0 ? 0x3df5ff : 0xff5ad8), x - 0.45 + i * 0.3, 1.9 - (i % 2) * 0.3, -7.72);
+      }
+    });
+    cylinder(group, 0.08, 0.08, 6.6, lambert(0x1b3566), 0, 4.9, -8.3, 10, 0, 0, Math.PI / 2);
+    box(group, 2.0, 0.16, 1.1, plate, -2.5, 0.9, -4.9);
+    [-3.3, -1.7].forEach(function (x) {
+      box(group, 0.18, 0.86, 0.18, pedestal, x, 0.43, -4.9);
+    });
+    box(group, 0.5, 0.3, 0.4, lambert(0x9a6bff), -2.8, 1.13, -4.9, 0, 0.2, 0);
+    box(group, 0.4, 0.24, 0.34, lambert(0x2ad9ff), -2.2, 1.1, -4.9, 0, -0.15, 0);
+    for (let i = 0; i < 5; i += 1) {
+      box(group, 7.2, 0.02, 0.08, basic(0x1e5a8a), 0, 0.02, 0.8 - i * 1.8);
+    }
     addLights(group, {
       hemiSky: 0x8fdcff,
       hemiGround: 0x152448,
@@ -395,6 +450,26 @@
       box(group, c.w * 0.6, 0.6, 1.0, cloud, c.x + c.w * 0.2, c.y + 0.5, c.z);
       addFloater(group, m, c.y, 0.2, 0.3 + i * 0.05, i * 1.9, 0);
     });
+    // Extra depth: bridge pylons, lantern posts, corner towers and rolling hills.
+    const pylon = lambert(0x6a4324);
+    [[-2.4, 1], [2.4, 1], [-2.4, -8], [2.4, -8], [-2.4, -16], [2.4, -16]].forEach(function (p) {
+      box(group, 0.42, 3.6, 0.42, pylon, p[0], -2.1, p[1]);
+    });
+    for (let i = 0; i < 4; i += 1) {
+      const z = 2.2 - i * 7.2;
+      [-2.28, 2.28].forEach(function (x) {
+        cylinder(group, 0.06, 0.08, 1.5, postMat, x, 1.82, z, 8);
+        sphere(group, 0.16, basic(0xffe58a), x, 2.62, z, 10, 8);
+      });
+    }
+    // Corner towers sit far down the bridge so side cameras never see a post in front of the hero.
+    [[-3.1, -10.5], [3.1, -10.5], [-3.1, -18.5], [3.1, -18.5]].forEach(function (c) {
+      box(group, 0.7, 2.6, 0.7, postMat, c[0], 1.3, c[1]);
+      box(group, 0.9, 0.24, 0.9, plankDark, c[0], 2.72, c[1]);
+    });
+    sphere(group, 9.0, lambert(0x4f9a63), -18, -3.2, -34, 16, 10);
+    sphere(group, 11.0, lambert(0x5fb072), 17, -4.0, -38, 16, 10);
+    sphere(group, 7.5, lambert(0x5fb072), 2, -3.6, -40, 16, 10);
     addLights(group, {
       hemiSky: 0xd8f1ff,
       hemiGround: 0x8a5a3a,
@@ -479,6 +554,28 @@
       beam.rotation.set(-0.28, 0.12, b.rz);
       group.add(beam);
     });
+    // Extra depth: balcony rail, wall columns, side reading lamps and book stacks.
+    [-2.95, 2.95].forEach(function (x) {
+      box(group, 0.5, 6.4, 0.5, woodDark, x, 3.2, -10.4);
+      box(group, 0.66, 0.22, 0.66, woodWarm, x, 6.3, -10.4);
+    });
+    box(group, 9.2, 0.22, 0.5, woodWarm, 0, 5.05, -9.6);
+    for (let i = 0; i < 11; i += 1) {
+      box(group, 0.09, 0.55, 0.09, woodDark, -4.2 + i * 0.84, 5.45, -9.6);
+    }
+    box(group, 9.2, 0.12, 0.16, woodDark, 0, 5.75, -9.6);
+    [-1, 1].forEach(function (side) {
+      const lx = side * 2.9;
+      cylinder(group, 0.05, 0.07, 0.5, woodDark, lx, 1.55, -2.2, 8);
+      cylinder(group, 0.24, 0.1, 0.2, basic(0xffd58a, { transparent: true, opacity: 0.85 }), lx, 1.88, -2.2, 12);
+      box(group, 0.7, 0.16, 0.5, lambert(bookColors[(side + 3 + bookColors.length) % bookColors.length]), side * 4.2, 0.08, -6.2, 0, side * 0.3, 0);
+      box(group, 0.62, 0.14, 0.44, lambert(bookColors[(side + 5 + bookColors.length) % bookColors.length]), side * 4.2, 0.23, -6.2, 0, side * 0.5, 0);
+      box(group, 0.54, 0.12, 0.4, lambert(bookColors[(side + 7 + bookColors.length) % bookColors.length]), side * 4.2, 0.36, -6.2, 0, side * 0.7, 0);
+    });
+    [-2.4, 2.4].forEach(function (x, i) {
+      box(group, 1.2, 1.6, 0.1, woodDark, x, 4.2, -10.55);
+      box(group, 0.95, 1.3, 0.06, basic(i === 0 ? 0xd9b78a : 0xb5c8b0), x, 4.2, -10.48);
+    });
     addLights(group, {
       hemiSky: 0xffe0b0,
       hemiGround: 0x3a2216,
@@ -552,6 +649,33 @@
       box(group, c.w * 0.6, 0.5, 0.9, cloud, c.x + c.w * 0.2, c.y + 0.42, c.z);
       addFloater(group, m, c.y, 0.16, 0.32 + i * 0.05, i * 1.8, 0);
     });
+    // Extra depth: curb, bollards, string lights, more storefronts and a street tree.
+    const curbMat = lambert(0xe9d9e6);
+    box(group, 26, 0.16, 1.0, curbMat, 0, 0.08, -9.4);
+    [-1.9, 1.9].forEach(function (x) {
+      box(group, 0.5, 0.5, 0.5, curbMat, x, 0.25, -10.4);
+    });
+    [-3.4, 0.4, 3.8].forEach(function (x) {
+      cylinder(group, 0.1, 0.12, 0.72, lambert(0x3a4660), x, 0.36, -8.9, 10);
+      sphere(group, 0.15, lambert(0xff8fb8), x, 0.8, -8.9, 10, 8);
+    });
+    [-5.6, 5.4].forEach(function (x) {
+      cylinder(group, 0.07, 0.09, 3.4, pole, x, 1.7, -7.4, 8);
+    });
+    for (let i = 0; i < 7; i += 1) {
+      const u = i / 6;
+      const lx = -5.6 + u * 11.0;
+      const ly = 3.3 - Math.sin(u * Math.PI) * 0.7;
+      sphere(group, 0.13, basic(i % 2 === 0 ? 0xfff0b0 : 0xffb3d1), lx, ly, -7.4, 8, 6);
+    }
+    box(group, 3.0, 4.2, 0.8, lambert(0xffe2b8), -5.0, 2.1, -11.2);
+    box(group, 3.2, 0.28, 0.95, lambert(0xffb86b), -5.0, 4.3, -11.2);
+    box(group, 1.6, 1.5, 0.1, basic(0xbff0ff), -5.0, 2.0, -10.74);
+    box(group, 3.4, 5.0, 0.8, lambert(0xd6d0ff), 0.4, 2.5, -12.6);
+    box(group, 3.6, 0.3, 0.95, lambert(0xa79bff), 0.4, 5.1, -12.6);
+    cylinder(group, 0.16, 0.2, 1.5, lambert(0x8a5a3a), -4.2, 0.75, -2.4, 10);
+    sphere(group, 0.95, lambert(0x7fd69a), -4.2, 2.25, -2.4, 12, 9);
+    sphere(group, 0.7, lambert(0x95e6ad), -3.85, 2.85, -2.35, 12, 9);
     addLights(group, {
       hemiSky: 0xdff4ff,
       hemiGround: 0xffd0e2,
@@ -627,6 +751,36 @@
     addFloater(group, signGroup, 4.9, 0.08, 0.8, 0.4, 0);
     // Low golden sun disc.
     sphere(group, 2.0, basic(0xfff0b0), 5.5, 9.2, -30, 20, 14);
+    // Extra depth: water tower, antenna mast, roof hatch, vents and more skyline towers.
+    cylinder(group, 0.9, 1.0, 1.8, lambert(0x5a4a3e), -6.2, 2.9, -15.0, 12);
+    cylinder(group, 1.0, 1.05, 0.2, lambert(0x3f342c), -6.2, 3.85, -15.0, 12);
+    [[-6.8, -14.4], [-5.6, -14.4], [-6.8, -15.6], [-5.6, -15.6]].forEach(function (p) {
+      cylinder(group, 0.08, 0.1, 2.2, lambert(0x2a2220), p[0], 1.1, p[1], 8);
+    });
+    cylinder(group, 0.05, 0.07, 5.6, lambert(0x2f3d62), 6.0, 2.8, -12.5, 8);
+    box(group, 0.9, 0.08, 0.08, lambert(0x2f3d62), 6.0, 5.0, -12.5);
+    box(group, 0.9, 0.08, 0.08, lambert(0x2f3d62), 6.0, 4.4, -12.5);
+    sphere(group, 0.14, basic(0xff5a5a), 6.0, 5.64, -12.5, 8, 6);
+    box(group, 1.3, 0.2, 1.3, lambert(0x3d4c74), 3.0, 0.1, -3.4);
+    box(group, 1.1, 0.12, 1.1, lambert(0x24304e), 3.0, 0.22, -3.4);
+    cylinder(group, 0.3, 0.34, 0.36, lambert(0x6d7fa8), -2.6, 0.18, -10.2, 12);
+    cylinder(group, 0.24, 0.28, 0.3, lambert(0x6d7fa8), 2.3, 0.15, -11.6, 12);
+    const extraTowers = [];
+    const extraSpots = [[-14, 11, -34], [-4, 13, -36], [6, 10.5, -35], [14, 14, -36], [-1.5, 8, -33], [10, 7.5, -32]];
+    const extraColors = [0x26386e, 0x34306a, 0x2c4c80, 0x3a2f60, 0x22407a, 0x46508c];
+    extraSpots.forEach(function (s, i) {
+      extraTowers.push({ x: s[0], y: s[1] / 2, z: s[2], sx: 2.8, sy: s[1], sz: 2.8, color: extraColors[i % extraColors.length] });
+    });
+    addInstances(group, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), extraTowers);
+    [[-3.6, 4.4, -10.6, 1.2, 0x3ddcff], [3.9, 3.4, -12.0, 1.15, 0xff6b9d], [0.6, 6.2, -12.4, 1.1, 0xffd23f]].forEach(function (b, i) {
+      const platform = new THREE.Group();
+      box(platform, b[3], 0.24, b[3], lambert(b[4]), 0, 0, 0);
+      box(platform, b[3] * 0.86, 0.05, b[3] * 0.86, basic(0xffffff, { transparent: true, opacity: 0.35 }), 0, 0.15, 0);
+      platform.position.set(b[0], b[1], b[2]);
+      platform.rotation.y = i * 0.3;
+      group.add(platform);
+      addFloater(group, platform, b[1], 0.12, 0.9 + i * 0.1, i * 1.5 + 0.4, 0.15);
+    });
     addLights(group, {
       hemiSky: 0x9fe8ff,
       hemiGround: 0xffb066,

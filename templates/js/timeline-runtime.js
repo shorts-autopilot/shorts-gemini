@@ -873,12 +873,12 @@
       const activeClass = baseClass + " is-active";
       const up = Math.min(0.08, available * 0.42);
       const down = Math.max(0.03, available - up);
-      addFromTo(tl, wordEl, { scale: 1.0 }, { scale: 1.18, duration: up, ease: "back.out(2)" }, wStart, false);
+      addFromTo(tl, wordEl, { scale: 1.0 }, { scale: 1.15, duration: up, ease: "back.out(2)" }, wStart, false);
       if (down > 0.015) {
         addFromTo(
           tl,
           wordEl,
-          { scale: 1.18 },
+          { scale: 1.15 },
           { scale: 1.0, duration: down, ease: "power1.out" },
           wStart + up,
           false
@@ -915,28 +915,6 @@
   function applyTemplateAccents(tl, sceneEl, start, duration) {
     const dur = Math.max(0.1, Number(duration) || 0.1);
     const end = start + dur;
-    const ringA = sceneEl.querySelector(".focus-ring-a");
-    const ringB = sceneEl.querySelector(".focus-ring-b");
-    if (ringA) {
-      addFromTo(
-        tl,
-        ringA,
-        { rotation: 0, scale: 0.92 },
-        { rotation: 26, scale: 1.05, duration: dur, ease: "sine.inOut" },
-        start,
-        true
-      );
-    }
-    if (ringB) {
-      addFromTo(
-        tl,
-        ringB,
-        { rotation: 0, scale: 1.08 },
-        { rotation: -22, scale: 0.98, duration: dur, ease: "sine.inOut" },
-        start,
-        true
-      );
-    }
     const chime = sceneEl.querySelector(".chime");
     if (chime) {
       const at = Math.min(start + 0.38, Math.max(start, end - 0.3));
