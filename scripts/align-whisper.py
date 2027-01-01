@@ -234,7 +234,7 @@ def transcribe_words(audio_path: Path) -> tuple[list[dict], str, str]:
     try:
         from faster_whisper import WhisperModel
     except ImportError as exc:
-        raise RuntimeError("Missing faster-whisper. Run: pip install -r requirements.txt") from exc
+        raise RuntimeError("Missing faster-whisper. Install the locked dependencies from requirements.lock.txt (see README setup).") from exc
 
     model_name = os.environ.get("WHISPER_MODEL", "base").strip() or "base"
     kwargs = {"device": "cpu", "compute_type": "int8"}

@@ -60,6 +60,7 @@ Audio is never placed inside HyperFrames and FFmpeg at the same time. HyperFrame
 ├── schemas/gemini-selection.schema.json
 ├── package.json
 ├── requirements.txt
+├── requirements.lock.txt
 └── README.md
 ```
 
@@ -113,7 +114,7 @@ The render jobs use `max-parallel: 1` to respect Gemini free-tier rate limits an
 
 ### Caches and CPU-only install
 
-The workflow runs on `ubuntu-latest` (standard Linux CPU runner, about 16 GB RAM and 14 GB disk). It caches `node_modules`, pip packages, Kokoro weights, and faster-whisper weights. It installs `ffmpeg` and `espeak-ng`, installs CPU-only PyTorch `2.15.0` from `https://download.pytorch.org/whl/cpu` (pinned because torch 2.16 removed `torch.jit.script`, which Kokoro's `curated-transformers` dependency needs), then installs `requirements.txt`. No CUDA packages are requested.
+The workflow runs on `ubuntu-latest` (standard Linux CPU runner, about 16 GB RAM and 14 GB disk). It caches `node_modules`, pip packages, Kokoro weights, and faster-whisper weights. It installs `ffmpeg` and `espeak-ng`, installs CPU-only PyTorch `2.15.0` from `https://download.pytorch.org/whl/cpu` (pinned because torch 2.16 removed `torch.jit.script`, which Kokoro's `curated-transformers` dependency needs), then installs the exact pins in `requirements.lock.txt` with `--no-deps`. No CUDA packages are requested. `requirements.txt` holds the direct dependency ranges and is the source for rebuilding the lock. To refresh the lock, edit `requirements.txt`, install it in a clean Python 3.11 environment with CPU PyTorch `2.15.0`, and write the exact versions with `python -m pip freeze` (keep the header comments). The lock pins `av==18.1.1` because faster-whisper 1.2.1 passes the `metadata_errors` argument that PyAV 19 removed. Keep this pin until faster-whisper releases the upstream fix (PR #1495) and the new release is tested with PyAV 19 or newer.
 
 Gemini model weights are not used locally. Kokoro and Whisper model weights are cached under `.cache/` in the workspace. Temporary WAV, composition, silent video, and frame files are removed at the end of each render job after artifacts are uploaded.
 
@@ -123,8 +124,8 @@ A local run is optional; GitHub Actions is the supported path. You need Node.js 
 
 ```bash
 npm install
-python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.15.0"
-python -m pip install -r requirements.txt
+python -m pip install --index-url https://download.pytorch.org/whl/cpu --no-deps "torch==2.15.0"
+python -m pip install --no-deps -r requirements.lock.txt
 
 node scripts/parse-shots.mjs inputs/your-stories.txt
 export SLUG="your-story-slug"   # slug printed by parse-shots.mjs
@@ -216,6 +217,7 @@ Checked with synthetic timing and selection fixtures (no model downloads and no 
 - `npx hyperframes lint`: 0 errors (22 warnings, 1 info). `npx hyperframes check --json` (run inside `finalize.sh`): `ok: true`, `browserSkipped: false`, `lint.errorCount: 0`, runtime ok (0 errors/0 warnings), layout ok (0 errors/14 warnings), motion ok (0 errors), contrast ok (28/28), craft ok (0 errors/1 warning).
 - `RENDER_QUALITY=draft bash scripts/finalize.sh toybox-cinema` passes: 360 silent frames at 30 fps rendered in 4m 49.7s on 2 CPU cores with software WebGL, one FFmpeg mux; ffprobe confirms 1080×1920, H.264 video + AAC audio, 8,939,853 bytes, video/format/audio duration 12.000s (delta 0.000s). Frames extracted from the muxed MP4 at 0.55s and 1.75s show the 3D multi-character scenes, clean captions, foreground props and the CSS-drawn badge star.
 - Negative checks on the new fields (4/4 pass): tampering `npc_mode`, `framing_style`, `lighting_mood` or `foreground_prop` in `TOYBOX_CONFIG` so it no longer matches `selection.json` makes `validate-composition.mjs` fail with a beat 0 mismatch error.
+- Python dependency lock (Python 3.11): a clean environment installed with the workflow commands (`torch==2.15.0` CPU `--no-deps`, then `requirements.lock.txt` `--no-deps`) passes `pip check`, imports `kokoro`, `soundfile` and `faster_whisper`, and decodes a test WAV through `faster_whisper.audio.decode_audio` with `av==18.1.1`. `pip freeze` matches `requirements.lock.txt`.
 
 **Not run in the development sandbox:** real Kokoro TTS, real faster-whisper transcription, a real Gemini API call, and the GitHub Actions workflow itself. HyperFrames automatically launches Chrome with `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader` on CPU runners, so `.github/workflows/render-shorts.yml` needs no extra WebGL flags. The sandbox had no root access, so Chrome's missing shared libraries and fontconfig were supplied from a temporary local prefix for verification only; nothing outside the repository was changed for CI.
 

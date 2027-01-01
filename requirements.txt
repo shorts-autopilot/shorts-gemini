@@ -5,4 +5,8 @@
 kokoro>=0.9.4,<1.0
 soundfile>=0.12.1,<1.0
 faster-whisper>=1.1.0,<2.0
+# Pin av 18.1.1: faster-whisper 1.2.1 passes metadata_errors to av.open(),
+# and PyAV 19 removed that argument. Remove only after faster-whisper
+# releases a fix (upstream PR #1495) and the new release is tested.
+av==18.1.1
 numpy>=1.26.0,<3.0
