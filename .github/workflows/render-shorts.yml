@@ -105,6 +105,8 @@ jobs:
     needs: parse
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      any_success: ${{ steps.mark_success.outputs.worked }}
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -228,6 +230,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Mark successful render
+        id: mark_success
+        if: success()
+        run: echo "worked=true" >> "$GITHUB_OUTPUT"
+
       - name: Clean up temporary WAV and frame files
         if: always()
         run: |
@@ -238,6 +245,7 @@ jobs:
   bundle:
     name: Bundle final videos
     needs: render
+    if: ${{ always() && !cancelled() && needs.render.outputs.any_success == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Download rendered Shorts
