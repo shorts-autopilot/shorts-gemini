@@ -251,7 +251,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p final-videos
-          find downloaded-shorts -type f -name '*.mp4' -exec cp {} final-videos/ \;
+          find downloaded-shorts -type f -name '*.mp4' -print0 | while IFS= read -r -d '' video; do
+            slug="$(basename "${video}" .mp4)"
+            title="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["title"])' "downloaded-shorts/build/${slug}/aligned-plan.json")"
+            cp "${video}" "final-videos/${title}.mp4"
+          done
           test -n "$(find final-videos -maxdepth 1 -type f -name '*.mp4' -print -quit)"
 
       - name: Upload final videos folder

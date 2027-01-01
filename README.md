@@ -108,7 +108,7 @@ Each story starts with a standalone quoted title, immediately followed by a `[sh
    - `story_index`: optional 0-based index; blank renders every story in the file
    - `render_quality`: `draft` (default, faster testing) or `high`
    - Or push `.txt` file(s) under `inputs/**`. On a push, the workflow renders all stories in the single `.txt` file under `inputs/`. If `inputs/` holds more than one `.txt` file, start the workflow manually and set `input_file`.
-6. Download artifacts from the workflow run: `short-<slug>` contains `out/<slug>.mp4`, `aligned-plan.json`, and `selection.json`. After all renders finish, the `final-videos` artifact holds one `final-videos` folder with every final `<slug>.mp4` file from the run.
+6. Download artifacts from the workflow run: `short-<slug>` contains `out/<slug>.mp4`, `aligned-plan.json`, and `selection.json`. After all renders finish, the `final-videos` artifact holds one `final-videos` folder with every final `<story title>.mp4` file from the run (for example, `The Unstoppable Shopping Cart.mp4`).
 
 The render jobs use `max-parallel: 1` to respect Gemini free-tier rate limits and avoid overlapping API spikes.
 
