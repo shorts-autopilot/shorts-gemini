@@ -232,3 +232,30 @@ jobs:
           rm -rf "build/${SLUG}/audio" "build/${SLUG}/composition" "build/${SLUG}/video-silent.mp4"
           find "build/${SLUG}" -maxdepth 3 -name ".hyperframes" -type d -prune -exec rm -rf {} + 2>/dev/null || true
           find . -maxdepth 2 -name "*.wav" -type f -delete 2>/dev/null || true
+
+  bundle:
+    name: Bundle final videos
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download rendered Shorts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: short-*
+          merge-multiple: true
+          path: downloaded-shorts
+
+      - name: Collect final video files into one folder
+        run: |
+          set -euo pipefail
+          mkdir -p final-videos
+          find downloaded-shorts -type f -name '*.mp4' -exec cp {} final-videos/ \;
+          test -n "$(find final-videos -maxdepth 1 -type f -name '*.mp4' -print -quit)"
+
+      - name: Upload final videos folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: final-videos
+          path: final-videos/
+          if-no-files-found: error
+          retention-days: 14
