@@ -14,6 +14,8 @@ export const PROJECT_ROOT = path.resolve(SCRIPT_DIR, "..");
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 export const RETRY_DELAYS_MS = [5000, 15000, 45000, 90000];
+// Exit code for a persistent HTTP 503 (Gemini overloaded). The workflow defers the video and retries it at the end.
+export const GEMINI_OVERLOAD_EXIT_CODE = 75;
 
 const ALLOWED = {
   global_palettes: ["pastel-day", "neon-lab", "golden-hour", "supermarket-pop", "library-warm", "sky-arcade"],
@@ -566,6 +568,7 @@ export async function callGeminiJson({
     const errorText = await response.text().catch(() => "");
     const detail = errorText.replace(/\s+/g, " ").slice(0, 400);
     lastError = new Error(`Gemini HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
+    lastError.httpStatus = response.status;
 
     // Some models cannot turn thinking off. Drop the hint once and retry the same attempt.
     if (response.status === 400 && /thinking/i.test(detail) && body.generationConfig.thinkingConfig) {
@@ -760,6 +763,10 @@ if (invokedDirectly) {
       );
     } catch (error) {
       console.error(`select-templates: ${error.message}`);
+      if (error.httpStatus === 503) {
+        console.error(`select-templates: Gemini is overloaded (HTTP 503); marking ${slug} for a retry at the end of the run.`);
+        process.exit(GEMINI_OVERLOAD_EXIT_CODE);
+      }
       process.exit(1);
     }
   })();

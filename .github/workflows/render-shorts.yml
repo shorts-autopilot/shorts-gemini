@@ -198,11 +198,186 @@ jobs:
         run: python scripts/align-whisper.py
 
       - name: Select templates with Gemini
+        id: gemini
         env:
           SLUG: ${{ matrix.slug }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.8-flash' }}
-        run: node scripts/select-templates.mjs
+        run: |
+          set -euo pipefail
+          rc=0
+          node scripts/select-templates.mjs || rc=$?
+          if [[ "${rc}" -eq 75 ]]; then
+            echo "Gemini is overloaded (HTTP 503). Marked ${SLUG} for a retry at the end of the run."
+            echo "deferred=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          exit "${rc}"
+
+      - name: Build HyperFrames composition
+        if: success() && steps.gemini.outputs.deferred != 'true'
+        env:
+          SLUG: ${{ matrix.slug }}
+        run: node scripts/build-composition.mjs
+
+      - name: Validate composition contents
+        if: success() && steps.gemini.outputs.deferred != 'true'
+        env:
+          SLUG: ${{ matrix.slug }}
+        run: node scripts/validate-composition.mjs
+
+      - name: Finalize video with HyperFrames and FFmpeg
+        if: success() && steps.gemini.outputs.deferred != 'true'
+        env:
+          SLUG: ${{ matrix.slug }}
+        run: bash scripts/finalize.sh
+
+      - name: Upload Short and plans
+        if: success() && steps.gemini.outputs.deferred != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: short-${{ matrix.slug }}
+          path: |
+            out/${{ matrix.slug }}.mp4
+            build/${{ matrix.slug }}/aligned-plan.json
+            build/${{ matrix.slug }}/selection.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload deferred render inputs
+        if: success() && steps.gemini.outputs.deferred == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: deferred-${{ matrix.slug }}
+          path: |
+            build/${{ matrix.slug }}/plan.json
+            build/${{ matrix.slug }}/aligned-plan.json
+            build/${{ matrix.slug }}/audio-meta.json
+            build/${{ matrix.slug }}/audio/narration.wav
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Mark successful render
+        id: mark_success
+        if: success() && steps.gemini.outputs.deferred != 'true'
+        run: echo "worked=true" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up temporary WAV and frame files
+        if: always()
+        run: |
+          rm -rf "build/${SLUG}/audio" "build/${SLUG}/composition" "build/${SLUG}/video-silent.mp4"
+          find "build/${SLUG}" -maxdepth 3 -name ".hyperframes" -type d -prune -exec rm -rf {} + 2>/dev/null || true
+          find . -maxdepth 2 -name "*.wav" -type f -delete 2>/dev/null || true
+
+  retry-plan:
+    name: Find Gemini 503 retries
+    needs: render
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    outputs:
+      has_deferred: ${{ steps.matrix.outputs.has_deferred }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Download deferred render inputs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: deferred-*
+          path: deferred
+
+      - name: Build retry matrix
+        id: matrix
+        run: |
+          set -euo pipefail
+          slugs="$(python3 - <<'PY'
+          import glob, json
+          slugs = set()
+          for file in glob.glob("deferred/**/aligned-plan.json", recursive=True):
+              with open(file, encoding="utf-8") as handle:
+                  slugs.add(json.load(handle)["slug"])
+          print(" ".join(sorted(slugs)))
+          PY
+          )"
+          if [[ -z "${slugs}" ]]; then
+            echo "No videos were deferred for a Gemini 503 retry."
+            echo "has_deferred=false" >> "$GITHUB_OUTPUT"
+          else
+            matrix="$(python3 -c 'import json,sys; print(json.dumps({"slug": sys.argv[1].split()}))' "${slugs}")"
+            echo "Deferred videos to retry: ${slugs}"
+            echo "has_deferred=true" >> "$GITHUB_OUTPUT"
+            echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
+          fi
+
+  retry:
+    name: Retry ${{ matrix.slug }} after Gemini 503
+    needs: retry-plan
+    if: ${{ needs.retry-plan.outputs.has_deferred == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      any_success: ${{ steps.mark_success.outputs.worked }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.retry-plan.outputs.matrix) }}
+    env:
+      SLUG: ${{ matrix.slug }}
+      RENDER_QUALITY: ${{ inputs.render_quality || 'draft' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download deferred render inputs
+        uses: actions/download-artifact@v4
+        with:
+          name: deferred-${{ matrix.slug }}
+          path: build/${{ matrix.slug }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Cache node_modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            node-modules-${{ runner.os }}-
+
+      - name: Install system ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install Node dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Retry Gemini until it responds
+        env:
+          SLUG: ${{ matrix.slug }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.8-flash' }}
+        run: |
+          set -euo pipefail
+          attempt=0
+          while true; do
+            attempt=$((attempt + 1))
+            rc=0
+            node scripts/select-templates.mjs || rc=$?
+            if [[ "${rc}" -eq 0 ]]; then
+              echo "Gemini responded for ${SLUG} on attempt ${attempt}."
+              break
+            fi
+            if [[ "${rc}" -ne 75 ]]; then
+              echo "Gemini failed for ${SLUG} with a different error (exit ${rc}). Stop retrying." >&2
+              exit "${rc}"
+            fi
+            echo "Gemini is still overloaded (HTTP 503) for ${SLUG} on attempt ${attempt}. Wait 60s, then try again."
+            sleep 60
+          done
 
       - name: Build HyperFrames composition
         env:
@@ -230,22 +405,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Mark successful render
+      - name: Mark successful retry
         id: mark_success
         if: success()
         run: echo "worked=true" >> "$GITHUB_OUTPUT"
 
-      - name: Clean up temporary WAV and frame files
-        if: always()
-        run: |
-          rm -rf "build/${SLUG}/audio" "build/${SLUG}/composition" "build/${SLUG}/video-silent.mp4"
-          find "build/${SLUG}" -maxdepth 3 -name ".hyperframes" -type d -prune -exec rm -rf {} + 2>/dev/null || true
-          find . -maxdepth 2 -name "*.wav" -type f -delete 2>/dev/null || true
-
   bundle:
     name: Bundle final videos
-    needs: render
-    if: ${{ always() && !cancelled() && needs.render.outputs.any_success == 'true' }}
+    needs: [render, retry]
+    if: ${{ always() && !cancelled() && (needs.render.outputs.any_success == 'true' || needs.retry.outputs.any_success == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Download rendered Shorts
